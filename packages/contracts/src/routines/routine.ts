@@ -21,6 +21,7 @@ export type {
 } from "./routine-subscriptions.js";
 export {
   ROUTINE_EVENT_CONTAINS_MAX,
+  ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH,
   ROUTINE_EVENT_FIELD_MAX_LENGTH,
   ROUTINE_EVENT_FIELD_VALUES_MAX,
   ROUTINE_EVENT_FIELDS,
@@ -30,9 +31,11 @@ export {
   ROUTINE_EVENT_WHOLE_FIELDS,
   RoutineEmailSendersSchema,
   RoutineEventContainsSchema,
+  RoutineEventDescriptionSchema,
   RoutineEventFilterSchema,
   RoutineEventFiltersSchema,
   RoutineEventWhereSchema,
+  takesEventDescription,
 } from "./routine-subscriptions.js";
 
 /**

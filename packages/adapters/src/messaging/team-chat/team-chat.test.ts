@@ -167,10 +167,13 @@ function setup(
   const change = (row: ExternalMessageRow, data: object) =>
     Object.assign(row, data, { updatedAt: new Date() });
   const tables = {
+    messagingIdentity: { findUnique: async () => null },
+    messagingChannel: { findUnique: async () => null },
     externalConversation: {
       findUnique: async ({ where }: FindArgs) => query([conversation], { where })[0] ?? null,
     },
     bot: { findFirst: async ({ where }: FindArgs) => query([bot], { where })[0] ?? null },
+    routine: { findMany: async () => [] },
     externalMessage: {
       findUnique: async ({ where }: FindArgs) =>
         query([...externalMessages.values()].map(withRelations), { where })[0] ?? null,

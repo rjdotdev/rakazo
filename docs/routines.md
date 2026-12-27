@@ -94,6 +94,26 @@ uses no model: a webhook or Git delivery is answered as received and ignored, ma
 the bot's inbox, and a chat message gets the bot's usual reply. Capitals don't matter. Git filters
 read the signed payload. Removing a trigger removes its words.
 
+When words can't express the choice, fill in **Only when it fits this description**, such as "a
+customer complaint", or tell the bot. It works on webhooks, email, chat messages, Space events,
+connected-app events and change triggers that can be narrowed (below). Schedules, Git events and
+GitHub as a connected app take no description. Each event that passes the trigger's words and fields
+is then checked against the description with one small model call before anything starts. An event
+that does not fit starts nothing: a chat message gets the bot's usual reply, and a change is recorded
+as checked. An email is judged by its sender, recipients, date, subject, text and the name, type and
+size of its attachments. All routines of an event start together, so when one of them has a
+description, the others wait for its check too. One turned off while its event is being checked does
+not start, and one whose description is edited meanwhile goes by the new description.
+
+The check uses the bot's model, or the one set with `TEAM_CHAT_JUDGE_PROVIDER` and
+`TEAM_CHAT_JUDGE_MODEL`. Each event costs one small model call per description. The check has 20
+seconds, but only 4 for a webhook, whose sender is waiting and may otherwise give up and send it
+again. Nobody waits for the check of a Space event, such as a saved record, or of a connected-app
+event. If Rakazo stops during a check, the event is checked again afterwards. Only an event that
+clearly does not fit is turned down: if the check fails, runs out of time or cannot tell, the
+routine runs. After a check with no answer, the run is asked to judge the event itself and to tell
+you that the check failed. If that happens often, set a faster model for the check.
+
 A trigger can also ask for fields: tell the bot, for example "only Git events for pull request 7
 whose CI failed" or "only webhooks whose `data.object.status` is `past_due`". Every field named
 must match one of its values, whatever its capitals. A field that says who or where (a sender, a
@@ -112,7 +132,7 @@ conditions, and each can be removed there.
 
 A change trigger can be narrowed when it compares items one by one (a tool or command with
 tracked fields) or when it waits for a connected-app event. It then runs only when a new or updated
-item, or a new event, matches; a removed item never does. When nothing matches, no model is used:
+item, or a new event, matches; a removed item never does. When no word or field matches, no model is used:
 the check is recorded with what it saw and moves past that change, so it is not judged again. The
 first check only records what is there. A connected-app event's own arguments, offered when the
 app declares them, still narrow what the app sends; words and fields narrow what arrives. If there are too many items to compare or an app reports missed events, a filtered watch

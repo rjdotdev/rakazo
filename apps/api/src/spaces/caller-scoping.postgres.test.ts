@@ -1,17 +1,30 @@
 import { randomUUID } from "node:crypto";
 import { RPCHandler } from "@orpc/server/fetch";
-import type { SecretStore } from "@rakazo/adapter-kit";
+import type { BackgroundJob, SecretStore } from "@rakazo/adapter-kit";
+import type { InboundEmail } from "@rakazo/adapters";
+import {
+  emitCollectionRecordChanges,
+  emitSpaceEvent,
+  receiveAppEvents,
+  receiveChannelMessage,
+  repeatEventCheck,
+} from "@rakazo/adapters";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
   createDb,
   createOrganizationForUser,
+  createThreadEvents,
+  ensureMemberThread,
   runAsSystem,
   runAsTenant,
 } from "@rakazo/db";
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { claimBotEmailAddress } from "../email/bot-email-address.js";
+import { receiveBotEmail } from "../email/email-inbound.js";
 import { queueMcpConnectedRun } from "../integrations/mcp-approval.js";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -28,6 +41,13 @@ const image: MessageBlock[] = [
 const TEXT_ONLY = { modelProvider: "openrouter", modelId: "deepseek/deepseek-v4-pro" };
 const CUSTOM_MODEL = "custom-vision-model";
 const WEBHOOK_TOKEN = "caller-scoping-webhook-token";
+const appSource = {
+  provider: "mail",
+  app: "mail",
+  event: "message.received",
+  accountId: "account-1",
+} as const;
+type MessageTarget = { spaceId: string; userId: string; botId: string; threadId: string };
 
 describePostgres("caller and tenant scoping (PostgreSQL)", () => {
   // The runtime login enforces row-level security; the owner login bypasses it, as an
@@ -221,7 +241,7 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
       prisma: runtime.prisma,
       secrets: { load: async () => WEBHOOK_TOKEN } as unknown as SecretStore,
       events: { sendUserMessage } as unknown as WebhookDeps["events"],
-      jobs: { enqueue: vi.fn() },
+      jobs: { enqueue: vi.fn(), cancel: vi.fn() },
     });
 
     const response = await app.request(`/api/v1/bots/${target.id}/webhook`, {
@@ -235,6 +255,603 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
     expect(sent[0].prompt).toContain("routine-of-target");
     expect(sent[0].prompt).not.toContain("routine-of-neighbor");
     expect(sent[0].prompt).not.toContain("routine-in-other-space");
+  });
+
+  /** A bot with webhook routines of these names; only "described" has a description. */
+  async function webhookBot(...names: string[]) {
+    const target = await bot(shared, userA);
+    const webhookSecret = await system.secret.create({
+      data: { userId: userA, spaceId: shared, kind: WEBHOOK_SECRET_KIND, ciphertext: "sealed" },
+    });
+    await system.bot.update({
+      where: { id: target.id },
+      data: { webhookSecretId: webhookSecret.id },
+    });
+    const add = (name: string) =>
+      system.routine.create({
+        data: {
+          botId: target.id,
+          spaceId: shared,
+          userId: userA,
+          name,
+          prompt: name,
+          crons: [],
+          active: true,
+          subscriptions: [
+            {
+              kind: "webhook",
+              ...(name === "described" ? { description: "a customer complaint" } : {}),
+            },
+          ],
+        },
+      });
+    for (const name of names) await add(name);
+    const events = createThreadEvents(runtime.prisma);
+    const sendUserMessage = vi.fn(events.sendUserMessage);
+    const app = new Hono();
+    app.use("/api/v1/bots/*", (_c, next) => runAsSystem("bot webhook", next));
+    mountWebhookHttpRoutes(app, {
+      prisma: runtime.prisma,
+      secrets: { load: async () => WEBHOOK_TOKEN } as unknown as SecretStore,
+      events: { sendUserMessage },
+      jobs: { enqueue: vi.fn(), cancel: vi.fn() },
+      eventJudge: { fits: async () => true },
+    });
+    const deliver = () =>
+      app.request(`/api/v1/bots/${target.id}/webhook`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${WEBHOOK_TOKEN}`, "idempotency-key": "delivery-1" },
+        body: "My order never came",
+      });
+    const started = async () =>
+      (await system.message.findMany({ where: { thread: { botId: target.id } } }))
+        .flatMap(({ blocks }) =>
+          [...JSON.stringify(blocks).matchAll(/Run routine \\"(\w+)/g)].map(([, name]) => name),
+        )
+        .sort();
+    const describe = (description: string | null) =>
+      system.routine.updateMany({
+        where: { botId: target.id, name: "described" },
+        data: { subscriptions: [{ kind: "webhook", ...(description ? { description } : {}) }] },
+      });
+    return {
+      add,
+      describe,
+      deliver,
+      sendUserMessage: { mock: sendUserMessage, real: events.sendUserMessage },
+      started,
+    };
+  }
+
+  it("answers a failed start with an error, and a retry starts each routine once", async () => {
+    const { deliver, describe, sendUserMessage, started } = await webhookBot("plain", "described");
+    sendUserMessage.mock.mockRejectedValueOnce(new Error("database unavailable"));
+
+    expect((await deliver()).status).toBe(500);
+    expect(await started()).toEqual([]);
+    // Losing its description before the webhook is sent again costs a routine nothing.
+    await describe(null);
+    for (let sending = 0; sending < 2; sending += 1) {
+      expect((await deliver()).status).toBe(200);
+      expect(await started()).toEqual(["described", "plain"]);
+    }
+  });
+
+  it("starts nothing more when routines change before a delivered webhook is sent again", async () => {
+    const { add, deliver, describe, started } = await webhookBot("described", "plain");
+    expect((await deliver()).status).toBe(200);
+    for (const description of [null, "a customer complaint"]) {
+      await describe(description);
+      expect((await deliver()).status).toBe(200);
+      expect(await started()).toEqual(["described", "plain"]);
+    }
+    await add("late");
+    expect((await deliver()).status).toBe(200);
+    expect(await started()).toEqual(["described", "plain"]);
+  });
+
+  /** The ways one event reaches a bot: what a routine on it stores, and how to send it. */
+  const ways = {
+    webhook: {
+      routine: (description?: string) => ({
+        subscriptions: [{ kind: "webhook", ...(description ? { description } : {}) }],
+      }),
+      send: (app: Hono, botId: string) =>
+        app.request(`/api/v1/bots/${botId}/webhook`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${WEBHOOK_TOKEN}`, "idempotency-key": "event-1" },
+          body: "My order never came",
+        }),
+    },
+    "webhook without a key": {
+      routine: (description?: string) => ways.webhook.routine(description),
+      send: (app: Hono, botId: string) =>
+        app.request(`/api/v1/bots/${botId}/webhook`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${WEBHOOK_TOKEN}` },
+          body: "My order never came",
+        }),
+    },
+    "app event": {
+      routine: (description?: string) => ({
+        subscriptions: [
+          {
+            kind: "app",
+            provider: "mail",
+            app: "mail",
+            event: "message.received",
+            accountId: "account-1",
+            ...(description ? { description } : {}),
+          },
+        ],
+      }),
+      send: (app: Hono) => app.request("/api/v1/triggers/webhook/mail", { method: "POST" }),
+    },
+    email: {
+      routine: (description?: string) => ({
+        subscriptions: [
+          { kind: "email", senders: "domain", ...(description ? { description } : {}) },
+        ],
+      }),
+      send: (app: Hono, botId: string) => app.request(`/email/${botId}`, { method: "POST" }),
+    },
+  };
+
+  it.each(Object.entries(ways))(
+    "starts five routines at most for one event, by %s, sent once or again",
+    async (_way, { routine, send }) => {
+      const target = await bot(shared, userA);
+      const webhookSecret = await system.secret.create({
+        data: { userId: userA, spaceId: shared, kind: WEBHOOK_SECRET_KIND, ciphertext: "sealed" },
+      });
+      await system.bot.update({
+        where: { id: target.id },
+        data: { webhookSecretId: webhookSecret.id },
+      });
+      const add = (name: string, description?: string) =>
+        system.routine.create({
+          data: {
+            botId: target.id,
+            spaceId: shared,
+            userId: userA,
+            name,
+            prompt: name,
+            crons: [],
+            active: true,
+            ...routine(description),
+          },
+        });
+      for (const name of ["plain1", "plain2", "plain3"]) await add(name);
+      for (const name of ["described1", "described2", "described3", "described4"])
+        await add(name, "a customer complaint");
+
+      const address = id("helper").slice(0, 40);
+      await claimBotEmailAddress(system, "bots.test", target.id, address);
+      const deps = {
+        prisma: runtime.prisma,
+        secrets: { load: async () => WEBHOOK_TOKEN } as unknown as SecretStore,
+        events: createThreadEvents(runtime.prisma),
+        jobs: { enqueue: vi.fn(), cancel: vi.fn() },
+        eventJudge: { fits: async () => true },
+      };
+      const appEvent = {
+        provider: "mail",
+        app: "mail",
+        event: "message.received",
+        accountId: "account-1",
+        spaceId: shared,
+        userId: userA,
+        idempotencyKey: `app-${target.id}`,
+        summaryText: "My order never came",
+        fields: {},
+        payload: { text: "My order never came" },
+      };
+      const app = new Hono();
+      app.use("*", (_c, next) => runAsSystem("inbound event", next));
+      mountWebhookHttpRoutes(app, {
+        ...deps,
+        appTriggers: {
+          handleWebhook: async (
+            _provider: string,
+            _body: string,
+            _headers: Headers,
+            deliver: (events: unknown[]) => Promise<void>,
+          ) => {
+            await deliver([appEvent]);
+            return "ok";
+          },
+        } as never,
+      });
+      app.post("/email/:bot", async (c) => {
+        const readEmail = async () =>
+          ({
+            key: `<${target.id}@example.test>`,
+            from: { address: "colleague@rakazo.test", name: "Dana" },
+            authenticated: true,
+            senderAuthenticated: true,
+            to: [`${address}@bots.test`],
+            cc: [],
+            subject: "Order",
+            text: "My order never came",
+            wholeText: "My order never came",
+            modelText: "My order never came",
+            attachments: [],
+            references: [],
+          }) as unknown as InboundEmail;
+        const receive = { ...deps, domain: "bots.test", secret: "unused", readEmail };
+        return c.json(
+          await receiveBotEmail(receive as never, `${address}@bots.test`, new Uint8Array()),
+        );
+      });
+      const started = async () =>
+        (await system.message.findMany({ where: { thread: { botId: target.id } } }))
+          .flatMap(({ blocks }) =>
+            [...JSON.stringify(blocks).matchAll(/Run routine \\"(\w+)/g)].map(([, name]) => name!),
+          )
+          .sort();
+
+      expect((await send(app, target.id)).status).toBe(200);
+      // A connected-app event is answered before its check.
+      await vi.waitFor(async () => expect(await started()).toHaveLength(5));
+      const first = await started();
+      expect(first.slice(2)).toEqual(["plain1", "plain2", "plain3"]);
+      if (send === ways["webhook without a key"].send) return;
+
+      // Edited ones move to the front, and one new routine joins: neither gets the event any more.
+      await system.routine.updateMany({
+        where: { botId: target.id, name: { notIn: first } },
+        data: routine(),
+      });
+      await add("late");
+      expect((await send(app, target.id)).status).toBe(200);
+      expect(await started()).toEqual(first);
+    },
+  );
+
+  /** A bot in a Space of its own, with a plain and a described routine on the event `save` sends. */
+  async function spaceEventBot(topic = "order.saved") {
+    const spaceId = id("space-events");
+    await system.space.create({ data: { id: spaceId, organizationId, name: spaceId } });
+    const target = await bot(spaceId, userA);
+    const event = { kind: "event", topic };
+    const described = { ...event, description: "an unusual order" };
+    for (const [name, subscription] of [
+      ["plain", event],
+      ["described", described],
+    ] as const)
+      await system.routine.create({
+        data: {
+          botId: target.id,
+          spaceId,
+          userId: userA,
+          name,
+          prompt: name,
+          crons: [],
+          active: true,
+          subscriptions: [subscription],
+        },
+      });
+    const started = async () =>
+      (await system.message.findMany({ where: { thread: { botId: target.id } } }))
+        .flatMap(({ blocks }) =>
+          [...JSON.stringify(blocks).matchAll(/Run routine \\"(\w+)/g)].map(([, name]) => name),
+        )
+        .sort();
+    const setDescribed = (hasDescription: boolean) =>
+      system.routine.updateMany({
+        where: { botId: target.id, name: "described" },
+        data: { subscriptions: [hasDescription ? described : event] },
+      });
+    const input = {
+      topic,
+      data: { items: 900 },
+      deliveryKey: id("save"),
+      secrets: [],
+    };
+    const save = (deps: object) =>
+      emitSpaceEvent(
+        { prisma: runtime.prisma, events: {}, ...deps } as never,
+        {
+          spaceId,
+          userId: userA,
+          botName: "User",
+        },
+        input,
+      );
+    const jobs = {
+      enqueue: vi.fn(async (_job: BackgroundJob) => undefined),
+      cancel: vi.fn(async (_key: string) => undefined),
+    };
+    const fits = vi.fn(async (_question: { event: string }) => true);
+    const repeat = (job: BackgroundJob) => {
+      if (job.name !== "routine_event.check") throw new Error("no backup job");
+      const deps = { prisma: runtime.prisma, events: {}, jobs, eventJudge: { fits } };
+      return repeatEventCheck(deps as never, job.payload);
+    };
+    return { fits, jobs, repeat, save, setDescribed, spaceId, started };
+  }
+
+  it("answers a Space event before its check, and a slow check beside its backup job starts nothing twice", async () => {
+    const { jobs, repeat, save, spaceId, started } = await spaceEventBot();
+    const answer = deferred<boolean>();
+    const fits = vi.fn(() => answer.promise);
+    await runAsTenant({ spaceId, userId: userA }, async () => {
+      expect(await save({ jobs, eventJudge: { fits } })).toEqual({
+        ok: true,
+        topic: "order.saved",
+      });
+      const job = jobs.enqueue.mock.calls[0]![0];
+      expect(job.availableAt!.getTime()).toBeGreaterThan(Date.now() + 60_000);
+      await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
+      expect(await started()).toEqual([]);
+
+      // As another process would, once the job is due.
+      await repeat(job);
+      expect(await started()).toEqual(["described", "plain"]);
+
+      answer.resolve(true);
+      await vi.waitFor(() => expect(jobs.cancel).toHaveBeenCalledWith(job.replaceKey));
+      expect(await started()).toEqual(["described", "plain"]);
+    });
+  });
+
+  /** A message in a group its bot's owner joined. */
+  async function sendToGroup(deps: object, target: MessageTarget) {
+    const { spaceId, userId, botId } = target;
+    const address = `+1${botId}`;
+    const identity = await system.messagingIdentity.create({
+      data: { provider: "sendblue", address, spaceId, userId, botId },
+    });
+    const channel = await system.messagingChannel.create({
+      data: {
+        provider: "sendblue",
+        threadId: `group-${botId}`,
+        members: { create: { address, identityId: identity.id, status: "approved" } },
+      },
+    });
+    await receiveChannelMessage(deps as never, {
+      member: { channelId: channel.id, identityId: identity.id },
+      target,
+      event: {
+        provider: "sendblue",
+        handle: `group-${botId}`,
+        isDirect: false,
+        from: "+155500000001",
+        fromLabel: "Ada",
+        channelName: "Orders",
+        content: "My order never came",
+        mediaUrl: null,
+      },
+      turn: { block: { kind: "text", text: "My order never came" }, prompt: "[Ada] …" },
+    });
+  }
+
+  const makePrivate = async (botId: string) => {
+    await system.bot.update({ where: { id: botId }, data: { conversationMode: "private" } });
+    await ensureMemberThread(system, { spaceId: shared, userId: userA, botId });
+  };
+  const setDeactivated = (deactivatedAt: Date | null) =>
+    system.user.update({ where: { id: userA }, data: { deactivatedAt } });
+
+  it.each([
+    ["the bot was made private", "live", makePrivate],
+    ["the bot was made private", "from its backup job", makePrivate],
+    [
+      "the person left the group",
+      "from its backup job",
+      (botId: string) =>
+        system.messagingChannelMember.updateMany({
+          where: { address: `+1${botId}` },
+          data: { status: "left" },
+        }),
+    ],
+    ["the person was deactivated", "from its backup job", () => setDeactivated(new Date())],
+    [
+      "the person was unlinked",
+      "from its backup job",
+      (botId: string) => system.messagingIdentity.deleteMany({ where: { botId } }),
+    ],
+  ])(
+    "gives a group message to nobody once %s during its check, %s",
+    async (_change, way, change) => {
+      const { id: botId } = await bot(shared, userA);
+      const { id: threadId } = await system.thread.findUniqueOrThrow({ where: { botId } });
+      for (const condition of [{}, { description: "a complaint" }])
+        await system.routine.create({
+          data: {
+            botId,
+            spaceId: shared,
+            userId: userA,
+            name: "desk",
+            prompt: "desk",
+            crons: [],
+            active: true,
+            subscriptions: [{ kind: "chat", provider: "sendblue", ...condition }],
+          },
+        });
+      const jobs = {
+        enqueue: vi.fn(async (_job: BackgroundJob) => undefined),
+        cancel: vi.fn(async (_key: string) => undefined),
+      };
+      const answer = deferred<boolean>();
+      const fits = vi.fn(() => answer.promise);
+      const deps = {
+        prisma: runtime.prisma,
+        events: createThreadEvents(runtime.prisma),
+        jobs,
+        eventJudge: { fits },
+      };
+      await runAsTenant({ spaceId: shared, userId: userA }, async () => {
+        await sendToGroup(deps, { spaceId: shared, userId: userA, botId, threadId });
+        await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
+        await change(botId);
+        const job = jobs.enqueue.mock.calls[0]![0];
+        if (job.name !== "routine_event.check") throw new Error("no backup job");
+        if (way === "live") {
+          answer.resolve(true);
+          await vi.waitFor(() => expect(jobs.cancel).toHaveBeenCalledWith(job.replaceKey));
+        } else {
+          await repeatEventCheck(
+            { ...deps, eventJudge: { fits: async () => true } } as never,
+            job.payload,
+          );
+        }
+        await setDeactivated(null);
+        const thread = { OR: [{ botId }, { memberBotId: botId }] };
+        expect(await system.message.count({ where: { thread } })).toBe(0);
+        answer.resolve(false);
+      });
+    },
+  );
+
+  it.each([
+    [
+      "a connected app",
+      { subscriptions: [{ kind: "app", ...appSource }] },
+      { subscriptions: [{ kind: "app", ...appSource, description: "a customer complaint" }] },
+      (deps: object, target: MessageTarget) =>
+        receiveAppEvents(deps as never, [
+          {
+            ...appSource,
+            spaceId: target.spaceId,
+            userId: target.userId,
+            idempotencyKey: `app-${target.botId}`,
+            summaryText: "My order never came",
+            fields: {},
+            payload: { text: "My order never came" },
+          },
+        ]),
+    ],
+    [
+      "a group chat",
+      { subscriptions: [{ kind: "chat", provider: "sendblue" }] },
+      { subscriptions: [{ kind: "chat", provider: "sendblue", description: "a complaint" }] },
+      (deps: object, target: MessageTarget) => sendToGroup(deps, target),
+    ],
+  ] as const)(
+    "repeats an event from %s that a stopped process was still checking, and starts it once",
+    async (_kind, plain, described, receive) => {
+      const { id: botId } = await bot(shared, userA);
+      const { id: threadId } = await system.thread.findUniqueOrThrow({ where: { botId } });
+      for (const [name, asks] of [
+        ["plain", plain],
+        ["described", described],
+      ] as const)
+        await system.routine.create({
+          data: {
+            botId,
+            spaceId: shared,
+            userId: userA,
+            name,
+            prompt: name,
+            crons: [],
+            active: true,
+            ...asks,
+          },
+        });
+      const messages = async () =>
+        (await system.message.findMany({ where: { threadId }, select: { blocks: true } })).map(
+          ({ blocks }) =>
+            [...JSON.stringify(blocks).matchAll(/Run routine \\"(\w+)/g)]
+              .map(([, name]) => name)
+              .sort(),
+        );
+      const jobs = {
+        enqueue: vi.fn(async (_job: BackgroundJob) => undefined),
+        cancel: vi.fn(async (_key: string) => undefined),
+      };
+      const deps = { prisma: runtime.prisma, events: createThreadEvents(runtime.prisma), jobs };
+      const answer = deferred<boolean>();
+      const fits = vi.fn(() => answer.promise);
+      await runAsTenant({ spaceId: shared, userId: userA }, async () => {
+        await receive(
+          { ...deps, eventJudge: { fits } },
+          { spaceId: shared, userId: userA, botId, threadId },
+        );
+        await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
+        expect(await messages()).toEqual([]);
+
+        const job = jobs.enqueue.mock.calls[0]![0];
+        if (job.name !== "routine_event.check") throw new Error("no backup job");
+        await repeatEventCheck(
+          { ...deps, eventJudge: { fits: async () => true } } as never,
+          job.payload,
+        );
+        expect(await messages()).toEqual([["described", "plain"]]);
+
+        // The first process was only slow: nothing starts twice, and the bot stays out of it.
+        answer.resolve(false);
+        await vi.waitFor(() => expect(jobs.cancel).toHaveBeenCalledWith(job.replaceKey));
+        expect(await messages()).toEqual([["described", "plain"]]);
+      });
+    },
+  );
+
+  it("stores the backup job before it starts anything, and the job starts all a stopped process left", async () => {
+    const { repeat, save, setDescribed, spaceId, started } = await spaceEventBot();
+    await runAsTenant({ spaceId, userId: userA }, async () => {
+      const recorded = deferred<BackgroundJob>();
+      const stopped = {
+        enqueue: async (job: BackgroundJob) => {
+          recorded.resolve(job);
+          throw new Error("process stopped");
+        },
+      };
+      await expect(save({ jobs: stopped })).rejects.toThrow("process stopped");
+      expect(await started()).toEqual([]);
+
+      // Losing its description before the job runs costs a routine nothing.
+      await setDescribed(false);
+      const job = await recorded.promise;
+      for (const hasDescription of [false, true]) {
+        await setDescribed(hasDescription);
+        await repeat(job);
+        expect(await started()).toEqual(["described", "plain"]);
+      }
+    });
+  });
+
+  it("never stores or repeats an event refused for its secret, saved beside one that waits for a check", async () => {
+    const { fits, repeat, spaceId } = await spaceEventBot("collection.record.saved");
+    const secretValue = "sk-live-0123456789abcdef";
+    const change = (recordId: string, title: string) => ({
+      action: "created" as const,
+      collectionId: "orders",
+      collectionName: "Orders",
+      memberUserId: null,
+      fields: [{ id: "title", name: "Title", type: "text" as const, primary: true }],
+      previousValues: null,
+      record: { id: recordId, values: { title } },
+    });
+    await runAsTenant({ spaceId, userId: userA }, async () => {
+      const recorded = deferred<BackgroundJob>();
+      const enqueue = async (job: BackgroundJob) => {
+        recorded.resolve(job);
+        throw new Error("process stopped");
+      };
+      await emitCollectionRecordChanges(
+        { prisma: runtime.prisma, events: {}, jobs: { enqueue } } as never,
+        { spaceId, userId: userA, botName: "Monitor" },
+        [change("one", `key ${secretValue}`), change("two", "900 chairs")] as never,
+        { deliveryKey: id("save"), secrets: [secretValue] },
+      );
+      await repeat(await recorded.promise);
+    });
+    expect(fits.mock.calls.map(([{ event }]) => JSON.parse(event).data.title)).toEqual([
+      "900 chairs",
+    ]);
+    const messages = await system.message.findMany({ where: { thread: { spaceId } } });
+    expect(messages).toHaveLength(1);
+    expect(JSON.stringify(messages)).not.toContain(secretValue);
+  });
+
+  it("drops the backup job of a deleted Space, whose events nobody can open any more", async () => {
+    const { repeat, spaceId } = await spaceEventBot();
+    await system.space.delete({ where: { id: spaceId } });
+    const payload = { spaceId, userId: userA, key: "save", text: "sealed with the Space's key" };
+    await runAsTenant({ spaceId, userId: userA }, () =>
+      expect(repeat({ name: "routine_event.check", payload })).resolves.toBeUndefined(),
+    );
   });
 
   it("does not continue an MCP approval in an archived group chat", async () => {

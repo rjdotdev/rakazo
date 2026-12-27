@@ -1,31 +1,31 @@
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { AppTriggerService } from "@rakazo/adapters";
-import { storedRoutinesStartedBy } from "@rakazo/adapters";
+import {
+  deliverWebhookEvent,
+  findInboundRoutines,
+  formatWebhookPrompt,
+  startRoutinesForEvent,
+  storedRoutinesStartedBy,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 import { spacePaused } from "@rakazo/db";
 import type { Hono } from "hono";
 import { readBoundedBytes } from "../http/http-body.js";
-import { formatWebhookPrompt } from "../messaging/inbound-delivery.prompt.js";
 import { mountAppTriggerWebhookRoutes } from "../triggers/trigger-webhook.js";
 import { mountGithubWebhookRoute } from "./github-webhook.js";
 import type { WebhookDeps, WebhookSecretCache } from "./webhook-inbound.js";
 import {
-  deliverWebhookEvent,
-  findInboundRoutines,
   loadWebhookTarget,
   parseWebhookPayload,
+  readableWebhookPayload,
   WEBHOOK_MAX_BODY_BYTES,
   webhookDeliveryResponse,
   webhookRoutineEvent,
 } from "./webhook-inbound.js";
 import { hasValidWebhookSignature, hasWebhookSignature } from "./webhook-signature.js";
 
-export {
-  formatUntrustedDeliveryPayload,
-  formatWebhookPrompt,
-} from "../messaging/inbound-delivery.prompt.js";
+export { formatUntrustedDeliveryPayload, formatWebhookPrompt } from "@rakazo/adapters";
 export { createAppTriggerService } from "../triggers/trigger-webhook.js";
 export {
   formatGithubEventPrompt,
@@ -98,24 +98,20 @@ export function mountWebhookHttpRoutes(
     }
     const raw = new TextDecoder().decode(bytes);
 
-    const candidates = await findInboundRoutines(deps.prisma, target, { kind: "webhook" });
-    if (candidates.length === 0) {
-      return c.json({ ok: true, ignored: true });
-    }
-
     const contentType = c.req.header("content-type");
     const payload = parseWebhookPayload(raw, contentType);
+    const event = webhookRoutineEvent(raw, contentType, payload);
     // Narrowed before the cap, so routines this delivery does not start never crowd out one it does.
-    const webhookRoutines = storedRoutinesStartedBy(
-      candidates,
-      "webhook",
-      webhookRoutineEvent(raw, contentType, payload),
-      INBOUND_ROUTINE_MAX,
-    );
-    if (webhookRoutines.length === 0) {
+    const matching = async () =>
+      storedRoutinesStartedBy(
+        await findInboundRoutines(deps.prisma, target, { kind: "webhook" }),
+        "webhook",
+        event,
+      );
+    const matched = await matching();
+    if (matched.length === 0) {
       return c.json({ ok: true, ignored: true });
     }
-    const eventPrompt = formatWebhookPrompt(payload);
 
     // A payload id often names the resource, not the delivery, so only byte-identical retries collapse.
     // A signed delivery is deduplicated on the id its signature covers, never on a header a replay could change.
@@ -128,15 +124,27 @@ export function mountWebhookHttpRoutes(
       (typeof payload.id === "string" || typeof payload.event_id === "string" ? raw : "") ||
       undefined;
 
+    // The sender hears back once every routine has started, so a failed start is an error it retries.
+    const delivery = startRoutinesForEvent(deps, {
+      bot: target.bot,
+      event: {
+        source: "webhook",
+        key: idempotencyKey,
+        payload: readableWebhookPayload(raw, contentType, payload),
+      },
+      routines: { matched, again: matching },
+      start: (batch) =>
+        deliverWebhookEvent(deps, target, {
+          ...batch,
+          prompt: formatWebhookPrompt(payload),
+          source: "webhook",
+          idempotencyKey,
+          ownerChat: true,
+        }),
+    });
     return webhookDeliveryResponse(
       c,
-      deliverWebhookEvent(deps, target, {
-        prompt: eventPrompt,
-        routines: webhookRoutines,
-        source: "webhook",
-        idempotencyKey,
-        ownerChat: true,
-      }),
+      delivery.then(({ started }) => started ?? { ok: true, ignored: true }),
     );
   });
 

@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import type {
   Routine,
+  RoutineEventFilter,
   RoutineEventFilters,
   RoutineEventTrigger,
   RoutineEventWhere,
@@ -20,6 +21,7 @@ import {
   routineEventTriggers,
   SpaceEventTopicSchema,
   subscriptionsFromLegacyRoutine,
+  takesEventDescription,
 } from "@rakazo/contracts";
 import type { RoutineDraft } from "@rakazo/core";
 import {
@@ -45,9 +47,7 @@ export { routineNeedsOneShotArm };
 
 type SpaceEventDraft = {
   topic: string;
-  contains?: string[];
-  where?: RoutineEventWhere;
-};
+} & RoutineEventFilter;
 
 export type AppTriggerDraft = {
   provider: string;
@@ -55,9 +55,7 @@ export type AppTriggerDraft = {
   event: string;
   accountId: string;
   config?: Record<string, unknown>;
-  contains?: string[];
-  where?: RoutineEventWhere;
-};
+} & RoutineEventFilter;
 
 export type RoutineDraftState = RoutineDraft & {
   webhookEnabled: boolean;
@@ -73,6 +71,8 @@ export type RoutineDraftState = RoutineDraft & {
   savedEventFilters: RoutineEventFilters;
   /** Each trigger's field conditions; set in chat, removed here. */
   eventWhere: Partial<Record<RoutineEventTrigger, RoutineEventWhere>>;
+  /** Each trigger's description of which events count, once edited. */
+  eventDescription: Partial<Record<RoutineEventTrigger, string>>;
   runAtLocal: string;
   /** Empty runs this routine on the bot's model. */
   modelKey: string;
@@ -108,12 +108,8 @@ export function subscriptionsFromDraft(
       return { error: t`Each Space event topic can only be added once.` };
     }
     seen.add(parsed.data);
-    spaceEvents.push({
-      kind: "event",
-      topic: parsed.data,
-      ...(item.contains?.length ? { contains: item.contains } : {}),
-      ...(item.where && Object.keys(item.where).length ? { where: item.where } : {}),
-    });
+    const description = item.description?.trim() || undefined;
+    spaceEvents.push({ kind: "event", ...item, topic: parsed.data, description });
   }
   const seenApps = new Set<string>();
   const appTriggers: Array<Extract<RoutineSubscription, { kind: "app" }>> = [];
@@ -126,14 +122,11 @@ export function subscriptionsFromDraft(
         )
       : undefined;
     const parsed = AppTriggerRoutineSubscriptionSchema.safeParse({
+      ...item,
       kind: "app",
-      provider: item.provider,
-      app: item.app,
-      event: item.event,
-      accountId: item.accountId,
-      ...(cleanedConfig && Object.keys(cleanedConfig).length > 0 ? { config: cleanedConfig } : {}),
-      ...(item.contains?.length ? { contains: item.contains } : {}),
-      ...(item.where && Object.keys(item.where).length ? { where: item.where } : {}),
+      config: cleanedConfig && Object.keys(cleanedConfig).length > 0 ? cleanedConfig : undefined,
+      // One written before the account was switched to an app that takes none goes with that app.
+      description: (takesEventDescription(item.app) && item.description?.trim()) || undefined,
     });
     if (!parsed.success) {
       return { error: t`Connect an account and choose an app event before saving.` };
@@ -183,6 +176,7 @@ export function eventFiltersFromDraft(
     | "eventContains"
     | "savedEventFilters"
     | "eventWhere"
+    | "eventDescription"
     | "webhookEnabled"
     | "githubEnabled"
     | "messageProvider"
@@ -195,6 +189,7 @@ export function eventFiltersFromDraft(
     saved: draft.savedEventFilters,
     text: draft.eventContains,
     fields: draft.eventWhere,
+    descriptions: draft.eventDescription,
   });
   return "invalidPhrases" in result
     ? {
@@ -213,6 +208,7 @@ export function withoutMessageTrigger(draft: RoutineDraftState): RoutineDraftSta
     messageProvider: null,
     eventContains: { ...draft.eventContains, chat: "" },
     eventWhere: { ...draft.eventWhere, chat: {} },
+    eventDescription: { ...draft.eventDescription, chat: "" },
   };
 }
 
@@ -369,6 +365,7 @@ export function emptyRoutineDraftState(): RoutineDraftState {
     eventContains: {},
     savedEventFilters: {},
     eventWhere: {},
+    eventDescription: {},
     runAtLocal: "",
     modelKey: "",
     thinkingLevel: "",
@@ -379,34 +376,22 @@ export function emptyRoutineDraftState(): RoutineDraftState {
 }
 
 export function draftStateFromRoutine(routine: Routine): RoutineDraftState {
-  const spaceEvents: SpaceEventDraft[] = (routine.subscriptions ?? [])
-    .filter((sub): sub is Extract<RoutineSubscription, { kind: "event" }> => sub.kind === "event")
-    .map(({ topic, contains, where }) => ({
-      topic,
-      ...(contains ? { contains } : {}),
-      ...(where ? { where } : {}),
-    }));
-  const appTriggers: AppTriggerDraft[] = (routine.subscriptions ?? [])
-    .filter((sub): sub is Extract<RoutineSubscription, { kind: "app" }> => sub.kind === "app")
-    .map(({ provider, app, event, accountId, config, contains, where }) => ({
-      provider,
-      app,
-      event,
-      accountId,
-      ...(config && Object.keys(config).length > 0 ? { config } : {}),
-      ...(contains ? { contains } : {}),
-      ...(where ? { where } : {}),
-    }));
+  const subscriptions = routine.subscriptions ?? [];
   return {
     ...draftFromRoutine(routine),
     webhookEnabled: routine.webhookEnabled,
     githubEnabled: routine.githubEnabled,
     messageProvider: routine.messageProvider,
-    spaceEvents,
-    appTriggers,
+    spaceEvents: subscriptions
+      .filter((sub) => sub.kind === "event")
+      .map(({ kind: _kind, ...event }) => event),
+    appTriggers: subscriptions
+      .filter((sub) => sub.kind === "app")
+      .map(({ kind: _kind, ...app }) => app),
     eventContains: {},
     savedEventFilters: routine.eventFilters,
     eventWhere: {},
+    eventDescription: {},
     runAtLocal: routineNeedsOneShotArm(routine, routine.crons)
       ? defaultArmRunAtLocal(routine.timezone)
       : "",

@@ -4,7 +4,7 @@ import type {
   MessagingInboundMessage,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
-import type { MessagingDelivery } from "@rakazo/adapters";
+import type { MessagingDelivery, RoutineEventJudge } from "@rakazo/adapters";
 import { abortableDelay } from "@rakazo/core";
 import type {
   MessagingIdentityRequest,
@@ -12,11 +12,7 @@ import type {
   ProvisionedMessagingIdentity,
   ThreadEvents,
 } from "@rakazo/db";
-import type {
-  InboundAttachmentStore,
-  InboundVoiceTranscriber,
-  StoredInboundAttachment,
-} from "./inbound-attachments.js";
+import type { InboundAttachmentStore, InboundVoiceTranscriber } from "./inbound-attachments.js";
 import type { DirectIntake } from "./intake/direct-intake.js";
 import {
   beginShutdown,
@@ -35,10 +31,12 @@ export interface MessagingInboundDeps {
    * The job queue, also asked whether a sender's backup jobs are still settling earlier messages,
    * and told when one settles so the jobs waiting for it are due.
    */
-  jobs: Pick<JobPublisher, "enqueue" | "enqueueIn" | "cancelIn"> & JobQueueOrder;
+  jobs: Pick<JobPublisher, "enqueue" | "enqueueIn" | "cancel" | "cancelIn"> & JobQueueOrder;
   /** Records the replies this line sends, and sends them straight away. */
   delivery: Pick<MessagingDelivery, "recordIn" | "send"> &
     Partial<Pick<MessagingDelivery, "allowsUnsolicitedDirect">>;
+  /** Checks a message against the description of a routine it would start. */
+  eventJudge?: RoutineEventJudge;
   sandbox: SandboxProvider;
   provision: (request: MessagingIdentityRequest) => Promise<ProvisionedMessagingIdentity>;
   /**
@@ -55,9 +53,6 @@ export interface MessagingInboundDeps {
    */
   transcribe?: InboundVoiceTranscriber;
 }
-
-/** A stored inbound attachment, with spoken words when audio was transcribed. */
-export type StoredAttachment = StoredInboundAttachment;
 
 export type IdentityRow = {
   id: string;

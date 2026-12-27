@@ -1,6 +1,11 @@
 import type { MessagingInboundMessage } from "@rakazo/adapter-kit";
 import type { OutboundLane } from "@rakazo/adapters";
-import { isLinkedChat, linkedChatThread, wakeRun } from "@rakazo/adapters";
+import {
+  channelTarget,
+  linkedChatThread,
+  receiveChannelMessage,
+  routineMessage,
+} from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
 import { displayName, sanitizeMessagingLabel } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -8,12 +13,10 @@ import {
   accountDeactivated,
   createThreadMessage,
   isSharedBotIdentity,
-  SendClaimLostError,
   spacePaused,
 } from "@rakazo/db";
 import { allowsDirectSignup, droppedWhileDeleting } from "./intake/direct-intake.js";
 import type { IdentityRow, MessagingInboundDeps } from "./messaging-inbound.js";
-import { wakeMessageRoutines } from "./messaging-routine-wakes.js";
 
 /**
  * How far a roster's platform time may run ahead of the server's clock and still count
@@ -241,44 +244,19 @@ export async function handleChannelEvent(
   };
   const prompt = `[Group "${channel.name ?? "group"}", ${fromLabel}]: ${event.content}`;
   for (const member of approved) {
-    const identity = await deps.prisma.messagingIdentity.findUnique({
-      where: { id: member.identityId! },
-    });
-    if (!identity || (await accountDeactivated(deps.prisma, identity.userId))) continue;
-    if (await spacePaused(deps.prisma, identity.spaceId)) continue;
-    // A group never reaches a private bot: its chats are each one member's own.
-    if (!(await isSharedBotIdentity(deps.prisma, identity))) continue;
-    const thread = await linkedChatThread(deps.prisma, identity);
-    if (!thread || thread.memberUserId) continue;
-    const target = {
-      spaceId: identity.spaceId,
-      userId: identity.userId,
-      botId: identity.botId,
-      threadId: thread.id,
-    };
+    const identityId = member.identityId!;
+    const target = await channelTarget(deps.prisma, identityId);
+    if (!target) continue;
     // One member's Space being deleted must not keep the message from the others.
     try {
-      if (await wakeMessageRoutines(deps, target, event)) continue;
-      // Group runs carry only text; a bare photo would start an empty prompt.
-      if (!event.content.trim()) continue;
-
-      const sent = await deps.events.sendUserMessage({
-        spaceId: identity.spaceId,
-        threadId: thread.id,
-        botId: identity.botId,
-        userId: identity.userId,
-        blocks: [block],
-        prompt,
-        trigger: "messaging",
-        clientNonce: `messaging:${event.provider}:${event.handle}`,
-        // Read again under the bot's lock: a switch to private chats since then keeps it out.
-        claim: (tx) => isLinkedChat(tx, target),
+      await receiveChannelMessage(deps, {
+        member: { channelId: channel.id, identityId },
+        target,
+        event: routineMessage(event),
+        // Group runs carry only text; a bare photo would start an empty prompt.
+        ...(event.content.trim() ? { turn: { block, prompt } } : {}),
       });
-      if (sent.runId) {
-        await wakeRun(deps.jobs, sent.runId);
-      }
     } catch (error) {
-      if (error instanceof SendClaimLostError) continue;
       droppedWhileDeleting(error);
     }
   }

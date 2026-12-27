@@ -53,11 +53,11 @@ import {
 } from "../secrets/bot-secrets.js";
 import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
 import { endWatchPastItsEnd } from "./routine-end.js";
+import type { RoutineEventJudge } from "./routine-event-check.js";
 import { computerWatchProfile, readHttp } from "./routine-http-watch.js";
 import type { RoutineMcpEventBatch, RoutineMcpEvents } from "./routine-mcp-watch.js";
 import { checkRoutineMcpWatch, storedRoutineWatchState } from "./routine-mcp-watch.js";
 import { checkRestockPage, compareRestockObservation } from "./routine-restock-watch.js";
-import { storedWatchFilter } from "./routine-triggers.js";
 import {
   ROUTINE_WATCH_NOTE_START,
   routineMcpEventNote,
@@ -76,6 +76,7 @@ import {
   watchBinding,
   watchRouteKey,
 } from "./routine-watch-binding.js";
+import { fittingChange, watchFilter } from "./routine-watch-condition.js";
 import {
   RoutineWatchError,
   RoutineWatchRetry,
@@ -112,9 +113,9 @@ export {
 } from "./routine-watch-reading.js";
 
 /**
- * The checker behind a routine's "when something changes" trigger. It never
- * calls a model: it fingerprints the watched thing and compares the result
- * with the last one, so a routine only spends a run when there is news.
+ * The checker behind a routine's "when something changes" trigger. It compares the
+ * watched thing's fingerprint with the last one, so a routine only spends a run on news. A model
+ * is asked only whether news fits the routine's description, never on a quiet check.
  */
 
 /** Virtual root for validating watch paths; providers resolve the actual workspace. */
@@ -140,10 +141,12 @@ export type RoutineWatchDeps = {
   paymentWallet?: PaymentWalletProvider | null;
   /** HTTP transport and DNS boundary; destination checks and limits always stay enabled. */
   http?: Pick<SafeWebFetchOptions, "fetch" | "resolveHostname">;
+  eventJudge?: RoutineEventJudge;
 };
 
 export type RoutineWatchTarget = {
   id: string;
+  name?: string;
   spaceId: string;
   userId: string;
   botId: string;
@@ -159,6 +162,10 @@ export type RoutineWatchOutcome = {
   /** True when the routine should run now. */
   changed: boolean;
   batch?: RoutineMcpEventBatch;
+  /** The changed items a condition let through, whole. */
+  changes?: unknown[];
+  /** Said to the run between its instructions and the change. */
+  note?: string;
   delayMs?: number;
 };
 
@@ -226,8 +233,10 @@ export async function checkRoutineWatch(
   const watch = parseRoutineWatch(routine.watch);
   if (!watch) throw new RoutineWatchError("The change trigger's settings are not valid.");
   const filter = watchFilter(routine);
+  const fits = (outcome: RoutineWatchOutcome) =>
+    fittingChange(deps, routine, filter?.description, outcome);
   if (watch.kind === "mcp")
-    return checkRoutineMcpWatch(deps.mcpEvents, routine, watch.mcpEvent, now, filter);
+    return fits(await checkRoutineMcpWatch(deps.mcpEvents, routine, watch.mcpEvent, now, filter));
   const previous = parseRoutineWatchState(routine.watchState);
   if (watch.kind === "restock")
     return compareRestockObservation(
@@ -241,21 +250,11 @@ export async function checkRoutineWatch(
       : watch.kind === "tool"
         ? await readTool(deps, routine, watch, now, scheduledAt)
         : await readComputer(deps, routine, watch, scheduledAt, attempt);
-  const outcome: RoutineWatchOutcome = compareReading(previous, reading, now, filter);
+  const outcome = await fits(compareReading(previous, reading, now, filter));
   if (!outcome.changed) await reading.onQuiet?.();
   if (reading.routeKey) outcome.state.routeKey = reading.routeKey;
   if (reading.installId) outcome.state.installId = reading.installId;
   return outcome;
-}
-
-/** The watch's condition; one that cannot be read pauses the routine rather than being skipped. */
-function watchFilter(routine: RoutineWatchTarget) {
-  try {
-    return storedWatchFilter(routine);
-  } catch (error) {
-    if (!(error instanceof JsonColumnMismatchError)) throw error;
-    throw new RoutineWatchError("The routine's conditions cannot be read.");
-  }
 }
 
 function context(routine: RoutineWatchTarget): AdapterContext {
@@ -699,15 +698,17 @@ export async function tickRoutineWatch(
       run: true,
       state: outcome.state,
       nextRunAt,
-      note: outcome.batch
-        ? routineMcpEventNote(outcome.batch)
-        : watch.kind === "restock"
-          ? routineRestockNote(watch.variant, outcome.state.detail)
-          : routineWatchNote(
-              describeRoutineWatch(watch),
-              outcome.state.detail,
-              watch.kind === "tool",
-            ),
+      note:
+        (outcome.note ?? "") +
+        (outcome.batch
+          ? routineMcpEventNote(outcome.batch)
+          : watch.kind === "restock"
+            ? routineRestockNote(watch.variant, outcome.state.detail)
+            : routineWatchNote(
+                describeRoutineWatch(watch),
+                outcome.state.detail,
+                watch.kind === "tool",
+              )),
     };
   }
   if (await endWatchPastItsEnd(deps, routine, nextRunAt, scheduledAt)) return { run: false };

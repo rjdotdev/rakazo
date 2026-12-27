@@ -6,7 +6,11 @@ import type {
   RoutineEventTrigger,
   RoutineEventWhere,
 } from "@rakazo/contracts";
-import { RESTOCK_VARIANT_MAX, ROUTINE_WATCH_MIN_MINUTES } from "@rakazo/contracts";
+import {
+  RESTOCK_VARIANT_MAX,
+  ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH,
+  ROUTINE_WATCH_MIN_MINUTES,
+} from "@rakazo/contracts";
 import { mcpEventLabel } from "@rakazo/core/routine-presets";
 import { routineEventFieldText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import {
@@ -47,10 +51,13 @@ export function SpaceEventTriggerCard({
   topic,
   onChange,
   onRemove,
+  children,
 }: {
   topic: string;
   onChange: (topic: string) => void;
   onRemove: () => void;
+  /** What narrows its events. */
+  children?: ReactNode;
 }) {
   const { t } = useLingui();
   const id = useId();
@@ -85,6 +92,7 @@ export function SpaceEventTriggerCard({
           spellCheck={false}
         />
       </Field>
+      {children}
     </div>
   );
 }
@@ -535,29 +543,44 @@ export function InboundTriggerCard({
   );
 }
 
-/** The words one trigger's events must contain, any one of them, to start the routine. */
+/** What one trigger's events must contain or fit to start the routine. */
 export function EventContainsField({
   id,
-  value,
+  label,
   onChange,
+  ...input
 }: {
+  id: string;
+  label: string;
+  placeholder: string;
+  maxLength?: number;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Field className="mt-2.5">
+      <FieldLabel htmlFor={id} className="font-normal">
+        {label}
+      </FieldLabel>
+      <Input id={id} {...input} onChange={(e) => onChange(e.target.value)} />
+    </Field>
+  );
+}
+
+/** Which of a trigger's events start the routine, in the owner's own words. */
+export function EventDescriptionField(props: {
   id: string;
   value: string;
   onChange: (value: string) => void;
 }) {
   const { t } = useLingui();
   return (
-    <Field className="mt-2.5">
-      <FieldLabel htmlFor={id} className="font-normal">
-        <Trans>Only when it contains</Trans>
-      </FieldLabel>
-      <Input
-        id={id}
-        value={value}
-        placeholder={t`invoice, past due`}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </Field>
+    <EventContainsField
+      label={t`Only when it fits this description`}
+      placeholder={t`a customer complaint`}
+      maxLength={ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH}
+      {...props}
+    />
   );
 }
 

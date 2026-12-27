@@ -496,7 +496,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       token: env.sandboxOptions.hostComputerToken,
     });
   const phoneCalls = await apiPhoneCalls({ ...foundation, jobs, notifications, env });
-  const { runtime, executor, jobHandlers, messagingDelivery, teamChat, pageRevisions } =
+  const { runtime, executor, jobHandlers, messagingDelivery, teamChat, pageRevisions, eventJudge } =
     createRunRuntime(runtimeEnv, connectors, {
       billingEnabled: modelCreditsEnabled,
       phoneCalls: phoneCalls.service,
@@ -640,6 +640,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     browserEgressEnabled,
     mediaGeneration,
     pageRevisions,
+    eventJudge,
     meetings,
     meetingCalendar,
     appTriggers,
@@ -827,12 +828,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   if (meetingProvider) mountMeetingWebhook(app, meetings);
   meetingMedia?.mount(app);
   if (meetingCalendar) mountMeetingCalendarHttp(app, meetingCalendar, sessionActor);
-  mountWebhookHttpRoutes(app, { prisma, secrets, events, jobs, appTriggers }, sessionActor);
+  const inbound = { prisma, secrets, events, jobs, eventJudge };
+  mountWebhookHttpRoutes(app, { ...inbound, appTriggers }, sessionActor);
   if (env.inboundEmail) {
     mountEmailInboundRoute(app, {
-      prisma,
-      events,
-      jobs,
+      ...inbound,
       ...env.inboundEmail,
       storeAttachment: ({ spaceId, userId, ...input }) =>
         storeInboundAttachment(
@@ -865,6 +865,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           messaging,
           messagingInstallations,
           delivery: messagingDelivery,
+          eventJudge,
           teamChat,
         })
       : undefined;

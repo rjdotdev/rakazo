@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
-import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
+import { ROUTINE_NAME_MAX_LENGTH, takesEventDescription } from "@rakazo/contracts";
 import { cronFromPreset, isOneShotRoutineCrons, routineCanEnd, wallClock } from "@rakazo/core";
 import { eventContainsText } from "@rakazo/core/routine-presets";
 import {
@@ -43,6 +43,7 @@ import { RoutineModelSettings } from "./routine-editor/model-settings";
 import {
   EmailTriggerCard,
   EventContainsField,
+  EventDescriptionField,
   EventWhereList,
   InboundTriggerCard,
   MessageTriggerCard,
@@ -148,6 +149,8 @@ export function RoutineEditor({
       <>
         <EventContainsField
           id={`${fieldId}-${trigger}-contains`}
+          label={t`Only when it contains`}
+          placeholder={t`invoice, past due`}
           value={
             draft.eventContains[trigger] ?? eventContainsText(draft.savedEventFilters, trigger)
           }
@@ -155,6 +158,20 @@ export function RoutineEditor({
             onChange({ ...draft, eventContains: { ...draft.eventContains, [trigger]: text } })
           }
         />
+        {takesEventDescription(trigger) ? (
+          <EventDescriptionField
+            id={`${fieldId}-${trigger}-description`}
+            value={
+              draft.eventDescription[trigger] ?? draft.savedEventFilters[trigger]?.description ?? ""
+            }
+            onChange={(text) =>
+              onChange({
+                ...draft,
+                eventDescription: { ...draft.eventDescription, [trigger]: text },
+              })
+            }
+          />
+        ) : null}
         <EventWhereList
           trigger={trigger}
           where={where}
@@ -394,7 +411,20 @@ export function RoutineEditor({
                     spaceEvents: draft.spaceEvents.filter((_, at) => at !== index),
                   })
                 }
-              />
+              >
+                <EventDescriptionField
+                  id={`${fieldId}-event-${index}-description`}
+                  value={eventSub.description ?? ""}
+                  onChange={(description) =>
+                    onChange({
+                      ...draft,
+                      spaceEvents: draft.spaceEvents.map((item, at) =>
+                        at === index ? { ...item, description } : item,
+                      ),
+                    })
+                  }
+                />
+              </SpaceEventTriggerCard>
             ))}
 
             {draft.appTriggers.map((appSub, index) => (
@@ -416,7 +446,22 @@ export function RoutineEditor({
                     appTriggers: draft.appTriggers.filter((_, at) => at !== index),
                   })
                 }
-              />
+              >
+                {takesEventDescription(appSub.app) ? (
+                  <EventDescriptionField
+                    id={`${fieldId}-app-${index}-description`}
+                    value={appSub.description ?? ""}
+                    onChange={(description) =>
+                      onChange({
+                        ...draft,
+                        appTriggers: draft.appTriggers.map((item, at) =>
+                          at === index ? { ...item, description } : item,
+                        ),
+                      })
+                    }
+                  />
+                ) : null}
+              </AppTriggerCard>
             ))}
 
             {repeats ? (

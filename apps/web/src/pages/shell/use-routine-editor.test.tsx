@@ -139,6 +139,17 @@ it("keeps edits made while a save is in flight", async () => {
   expect(editor.editorProps!.draft.prompt).toBe("Check in.");
 });
 
+it("saves a routine that only a described Space event starts", async () => {
+  act(() => editor.startRoutine());
+  const spaceEvents = [{ topic: "server.note", description: " an outage " }];
+  act(() => editor.editorProps!.onChange({ ...editor.editorProps!.draft, spaceEvents }));
+  create.mockResolvedValueOnce(routine);
+  await act(async () => editor.editorProps!.onSave());
+  expect(create.mock.calls[0]?.[0].subscriptions).toEqual([
+    { kind: "event", topic: "server.note", description: "an outage" },
+  ]);
+});
+
 it("saves a copy in the zone of the routine it copies", async () => {
   const newYork = { ...routine, timezone: "America/New_York" };
   create.mockResolvedValue({ ...newYork, id: "routine-2", active: false });
@@ -412,6 +423,35 @@ it("keeps the trigger snapshot from Edit when toggling returns a newer routine",
   expect(update.mock.calls[1]![0]).toMatchObject({
     expectedSubscriptions: [],
     subscriptions: [{ kind: "email", senders: "owner" }],
+  });
+});
+
+it("sends a described routine's triggers only when they change", async () => {
+  const described = {
+    ...routine,
+    subscriptions: [
+      { kind: "event" as const, topic: "server.note", description: "an outage" },
+      {
+        kind: "app" as const,
+        provider: "mail",
+        app: "mail",
+        event: "received",
+        accountId: "account-1",
+        description: "a complaint",
+      },
+    ],
+  };
+  update.mockResolvedValue(described);
+  const save = async (change: object) => {
+    act(() => editor.editRoutine(described));
+    act(() => editor.editorProps!.onChange({ ...editor.editorProps!.draft, ...change }));
+    await act(async () => editor.editorProps!.onSave());
+    return update.mock.lastCall![0];
+  };
+  expect(await save({ name: "Renamed" })).not.toHaveProperty("subscriptions");
+  expect(await save({ spaceEvents: [{ topic: "server.note", description: "" }] })).toMatchObject({
+    expectedSubscriptions: described.subscriptions,
+    subscriptions: [{ kind: "event", topic: "server.note" }, described.subscriptions[1]],
   });
 });
 

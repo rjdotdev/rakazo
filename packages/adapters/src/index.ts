@@ -167,6 +167,7 @@ export {
   reviewMemorySuggestion,
 } from "./memory/memory-suggestions.js";
 export * from "./messaging/bot-messages.js";
+export * from "./messaging/channel-message.js";
 export * from "./messaging/chat-sdk-surface.js";
 export { deploymentMessagingDescriptor } from "./messaging/deployment-messaging-codecs.js";
 export * from "./messaging/deployment-messaging-settings.js";
@@ -174,6 +175,7 @@ export * from "./messaging/deployment-messaging-surface.js";
 export * from "./messaging/installed-messaging-surface.js";
 export * from "./messaging/intake/message-nonce.js";
 export * from "./messaging/intake/settle-inbound.js";
+export * from "./messaging/message-routines.js";
 export * from "./messaging/messaging-composition.js";
 export * from "./messaging/messaging-context.js";
 export * from "./messaging/messaging-delivery.js";
@@ -191,6 +193,7 @@ export {
 export * from "./messaging/team-chat/team-chat-judge.js";
 export { renderTeamChatEngagementPrompt } from "./messaging/team-chat/team-chat-judge.prompt.js";
 export * from "./messaging/team-chat/team-chat-messaging.js";
+export { teamChatSenderCanWakeMessageRoutines } from "./messaging/team-chat/team-chat-routines.js";
 export { approvedModelCreditOffering, modelCreditOfferings } from "./model-credits/offerings.js";
 export {
   approvedModelCreditCatalogEntry,
@@ -312,6 +315,7 @@ export {
   routineEndInZone,
   runBeforeEnd,
 } from "./routines/routine-end.js";
+export * from "./routines/routine-event-check.js";
 export * from "./routines/routine-notice.js";
 export * from "./routines/routine-owner-computer.js";
 export { routineGroupThreadId, routineHomeThreadId } from "./routines/routine-thread.js";
@@ -340,6 +344,7 @@ export * from "./runs/lifecycle/thread-stop.js";
 export * from "./runs/lifecycle/work-activity.js";
 export * from "./runs/wakeups/background-job-handlers.js";
 export * from "./runs/wakeups/job-reconciler.js";
+export { repeatEventCheck } from "./runs/wakeups/repeat-event-check.js";
 export * from "./runs/wakeups/run-wakeup.js";
 export * from "./runs/wakeups/wake-run.js";
 export * from "./runs/wakeups/wakeup.js";
@@ -450,6 +455,7 @@ export * from "./tools/fleet-tools.js";
 export { isLazyCatalogControlRoute } from "./tools/lazy-tool-catalog.js";
 export * from "./tools/schedule-tools.js";
 export * from "./tools/skill-tools.js";
+export * from "./triggers/app-events.js";
 export { AppTriggerService } from "./triggers/app-triggers.js";
 export { formatAppTriggerPrompt } from "./triggers/app-triggers.prompt.js";
 export * from "./voice/voice-factory.js";
@@ -466,3 +472,5 @@ export * from "./webhooks/destination-emulator.js";
 export * from "./webhooks/github-payload.js";
 export * from "./webhooks/github-webhook-emulator.js";
 export * from "./webhooks/inbound-delivery.js";
+export * from "./webhooks/inbound-delivery.prompt.js";
+export * from "./webhooks/inbound-routines.js";

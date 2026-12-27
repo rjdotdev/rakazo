@@ -79,6 +79,7 @@ import type { TeamChat } from "../../messaging/team-chat/team-chat.js";
 import type { ExpoPushProvider } from "../../notifications/expo-push.js";
 import { pollPurchase } from "../../payments/purchase-poll.js";
 import type { PhoneCallService } from "../../phone-calls/phone-call-service.js";
+import type { RoutineEventJudge } from "../../routines/routine-event-check.js";
 import { compactHistory } from "../../runtime/context/history-compaction.js";
 import { expireRunSecrets } from "../../secrets/run-secrets-expiry.js";
 import { retrySecretCleanup } from "../../secrets/secret-cleanup.js";
@@ -89,6 +90,7 @@ import {
   workspaceSaveTarget,
 } from "../assembly/run-computer.js";
 import type { createRunExecutor } from "../executor/executor.js";
+import { repeatEventCheck } from "./repeat-event-check.js";
 
 type Tenant = { spaceId: string; userId: string };
 
@@ -142,6 +144,7 @@ export function createBackgroundJobHandlers(deps: {
   deploymentModelConfigured?: boolean;
   messagingDelivery?: MessagingDelivery;
   teamChat?: TeamChat;
+  eventJudge?: RoutineEventJudge;
   connectors?: Pick<ConnectorRegistry, "managed">;
   cloudAgent?: CloudAgentConnection | null;
   userCloudAgents?: UserCloudAgents;
@@ -312,6 +315,10 @@ export function createBackgroundJobHandlers(deps: {
       if (!delivery) throw new Error("inbound message settling has no messaging delivery");
       await settleInboundMessage({ ...deps, delivery }, payload);
     }),
+    "routine_event.check": spaceWork(
+      async (payload: BackgroundJobPayloads["routine_event.check"]) => payload,
+      (payload) => repeatEventCheck(deps, payload),
+    ),
     "secret.cleanup": async (cleanup) => {
       await retrySecretCleanup(cleanupDeps, cleanup);
     },

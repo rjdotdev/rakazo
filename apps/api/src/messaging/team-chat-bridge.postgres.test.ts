@@ -49,6 +49,7 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
   const address = `teamchat-${randomUUID()}@example.test`;
   /** Run continuations this process started; the rest go to Graphile. */
   const continued: string[] = [];
+  const linked: (typeof identity)[] = [];
 
   beforeAll(async () => {
     db = createDb(databaseUrl!, { encryptContent: true });
@@ -64,16 +65,26 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
   });
 
   afterAll(async () => {
-    if (identity) {
-      await system.messagingIdentity.deleteMany({ where: { address } });
-      await system.organization.deleteMany({ where: { id: identity.spaceId } });
-      await system.user.deleteMany({ where: { id: identity.userId } });
+    for (const person of identity ? [identity, ...linked] : []) {
+      await system.messagingIdentity.deleteMany({ where: { userId: person.userId } });
+      await system.organization.deleteMany({ where: { id: person.spaceId } });
+      await system.user.deleteMany({ where: { id: person.userId } });
     }
     await graphile?.close();
     await owner?.end();
     await db?.prisma.$disconnect();
     await db?.pool.end();
   });
+
+  /** Someone whose messages may start routines: a person linked in that chat app. */
+  async function linkPerson(provider: string) {
+    const address = `person-${randomUUID()}`;
+    const person = await runAsSystem("teamchat fixture", () =>
+      provisionMessagingIdentity(db.prisma, { provider, address }),
+    );
+    linked.push(person);
+    return { address, userId: person.userId };
+  }
 
   const jobs = {
     enqueue: async (job: BackgroundJob) => {
@@ -91,8 +102,19 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
     notify: vi.fn(async () => undefined),
   };
 
-  function teamChat(judge?: ConstructorParameters<typeof TeamChat>[0]["judge"]) {
-    return new TeamChat({ prisma: system, events, jobs, judge, ambientDebounceMs: 0 });
+  function teamChat(
+    judge?: ConstructorParameters<typeof TeamChat>[0]["judge"],
+    eventJudge?: ConstructorParameters<typeof TeamChat>[0]["eventJudge"],
+  ) {
+    return new TeamChat({
+      prisma: system,
+      events,
+      jobs,
+      judge,
+      eventJudge,
+      ambientDebounceMs: 0,
+      isInstallationActive: async () => true,
+    });
   }
 
   function bridge(
@@ -321,6 +343,137 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       }
     } finally {
       await system.routine.delete({ where: { id: routine.id } });
+    }
+  });
+
+  it("gives a message to its routines when the process checking it stopped", async () => {
+    const { address: senderId } = await linkPerson("slack");
+    const names = ["Plain desk", "Described desk"];
+    for (const name of names)
+      await system.routine.create({
+        data: {
+          spaceId: identity.spaceId,
+          botId: identity.botId,
+          userId: identity.userId,
+          name,
+          prompt: "Handle release requests.",
+          crons: [],
+          active: true,
+          subscriptions: [
+            {
+              kind: "chat",
+              provider: "slack",
+              ...(name === "Described desk" ? { description: "asks about a release" } : {}),
+            },
+          ],
+        },
+      });
+    try {
+      const inbound = message({ conversationKey: `channel:check-${randomUUID()}`, senderId });
+      const received = await runAsSystem("teamchat routing", () =>
+        bridge().receive(inbound, { defer: true }),
+      );
+      const event = {
+        type: "message",
+        provider: "slack",
+        handle: inbound.eventId,
+        threadId: inbound.conversationId,
+        isDirect: false,
+        from: inbound.senderId,
+        fromLabel: inbound.senderName,
+        channelName: null,
+        participants: [],
+        content: inbound.content,
+        mediaUrl: null,
+      } satisfies MessagingInboundMessage;
+      const started = async () =>
+        (
+          await system.message.findMany({
+            where: {
+              threadId: received.threadId,
+              blocks: { array_contains: [{ kind: "delivery" }] },
+            },
+          })
+        ).map(({ blocks }) => names.filter((name) => JSON.stringify(blocks).includes(name)));
+      const answer = held<boolean>();
+      const fits = vi.fn(() => answer.promise);
+      const checking = runAsSystem("teamchat check", () =>
+        wakeMessageRoutines(
+          { prisma: system, events, jobs, eventJudge: { fits } },
+          received,
+          event,
+          { deliveryProvider: "slack", externalMessageId: received.externalMessageId },
+        ),
+      );
+      await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
+      expect(await job(teamChatEngageJobKey(received.externalMessageId))).toBeDefined();
+
+      // As another process would, once the job is due.
+      await teamChat(undefined, { fits: async () => true }).engageJob(received.externalMessageId);
+      expect(await started()).toEqual([names]);
+
+      answer.resolve(true);
+      expect(await checking).toBe(true);
+      expect(await started()).toEqual([names]);
+      const settled = await row(received.externalMessageId);
+      expect({ status: settled.status, run: settled.runId }).toEqual({
+        status: "ignored",
+        run: null,
+      });
+      expect(await job(teamChatEngageJobKey(received.externalMessageId))).toBeUndefined();
+    } finally {
+      await system.routine.deleteMany({ where: { botId: identity.botId, name: { in: names } } });
+    }
+  });
+
+  it("gives a stopped process's message in a group on a person's own number to that app's routines, while its sender may start them", async () => {
+    const { address: senderId, userId } = await linkPerson("linq");
+    const names = ["Own plain", "Own described", "Slack only"];
+    for (const name of names)
+      await system.routine.create({
+        data: {
+          spaceId: identity.spaceId,
+          botId: identity.botId,
+          userId: identity.userId,
+          name,
+          prompt: "Handle release requests.",
+          crons: [],
+          active: true,
+          subscriptions: [
+            {
+              kind: "chat",
+              provider: name === "Slack only" ? "slack" : "linq",
+              ...(name === "Own described" ? { description: "asks about a release" } : {}),
+            },
+          ],
+        },
+      });
+    try {
+      const recover = async () => {
+        const received = await runAsSystem("teamchat routing", () =>
+          bridge().receive(
+            message({
+              conversationKey: `channel:own-${randomUUID()}`,
+              conversationId: `linq~personal-1:${randomUUID()}`,
+              senderId,
+            }),
+            { defer: true },
+          ),
+        );
+        await teamChat(undefined, { fits: async () => true }).engageJob(received.externalMessageId);
+        const text = JSON.stringify(
+          await system.message.findMany({ where: { threadId: received.threadId } }),
+        );
+        return names.filter((name) => text.includes(name));
+      };
+      expect(await recover()).toEqual(["Own plain", "Own described"]);
+      await system.user.update({
+        where: { id: userId },
+        data: { deactivatedAt: new Date() },
+      });
+      expect(await recover()).toEqual([]);
+    } finally {
+      await system.routine.deleteMany({ where: { botId: identity.botId, name: { in: names } } });
     }
   });
 

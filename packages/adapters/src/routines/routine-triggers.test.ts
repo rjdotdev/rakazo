@@ -174,6 +174,43 @@ describe("canonicalToolEvents", () => {
     });
   });
 
+  it("takes a description of which events count on every trigger but Git and GitHub", () => {
+    expect(
+      canonicalToolEvents({
+        webhook: { description: " a failed payment " },
+        email: { senders: "domain", description: "a customer complaint", contains: "order" },
+      }),
+    ).toEqual({
+      ok: true,
+      on: {
+        webhook: { description: "a failed payment" },
+        email: { senders: "domain", description: "a customer complaint", contains: ["order"] },
+      },
+    });
+    expect(canonicalToolEvents({ webhook: { description: "x".repeat(501) } })).toEqual({
+      error: "on.webhook.description is text of at most 500 characters.",
+    });
+    expect(canonicalToolEvents({ chat: { app: "slack", description: "a question" } })).toEqual({
+      ok: true,
+      on: { chat: { app: "slack", description: "a question" } },
+    });
+    expect(canonicalToolEvents({ git: { description: "a risky change" } })).toEqual({
+      error: "on.git takes contains and where, not description.",
+    });
+    const event = { topic: "server.note", description: "an outage" };
+    expect(canonicalToolEvents({ event })).toMatchObject({ ok: true, on: { event } });
+    const app = { provider: "gmail", app: "gmail", event: "message.received", accountId: "acct-1" };
+    expect(canonicalToolEvents({ webhook: { description: "a refund" }, app })).toMatchObject({
+      ok: true,
+      on: { webhook: { description: "a refund" }, app },
+    });
+    const refund = { ...app, description: "a refund" };
+    expect(canonicalToolEvents({ app: refund })).toMatchObject({ ok: true, on: { app: refund } });
+    expect(canonicalToolEvents({ app: { ...refund, provider: "github", app: "github" } })).toEqual({
+      error: expect.stringContaining("take no description"),
+    });
+  });
+
   it("reads a body field named like an object's member as a field, not a crash", () => {
     expect(canonicalToolEvents({ webhook: { where: { constructor: ["x"] } } })).toEqual({
       ok: true,

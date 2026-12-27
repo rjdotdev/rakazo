@@ -9,14 +9,11 @@ import {
   historyCompactJobKey,
   MACHINE_CLEANUP_MAX_ATTEMPTS,
   MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS,
-  MESSAGING_INBOUND_SETTLE_MAX_ATTEMPTS,
   MESSAGING_SEND_MAX_ATTEMPTS,
   machineCleanupJob,
   machineCleanupJobKey,
   memoryPurgeHistoryJob,
   memoryRetainTurnJob,
-  messagingInboundSettleJob,
-  messagingInboundSettleJobKey,
   messagingSendJob,
   parseBackgroundJob,
   RetryJobLaterError,
@@ -24,6 +21,11 @@ import {
   teamChatAmbientJob,
   teamChatEngageJob,
 } from "./background-jobs.js";
+import {
+  MESSAGING_INBOUND_SETTLE_MAX_ATTEMPTS,
+  messagingInboundSettleJob,
+  messagingInboundSettleJobKey,
+} from "./jobs/inbound-events.js";
 
 function handlers(): BackgroundJobHandlers {
   return {
@@ -49,6 +51,7 @@ function handlers(): BackgroundJobHandlers {
     "memory.purge-history": vi.fn(async () => undefined),
     "messaging.send": vi.fn(async () => undefined),
     "messaging.inbound_settle": vi.fn(async () => undefined),
+    "routine_event.check": vi.fn(async () => undefined),
     "messaging.reply": vi.fn(async () => undefined),
     "messaging.deliver": vi.fn(async () => undefined),
     "messaging.progress": vi.fn(async () => undefined),

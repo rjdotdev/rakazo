@@ -83,11 +83,29 @@ export const RoutineEventWhereSchema = z
   });
 export type RoutineEventWhere = z.infer<typeof RoutineEventWhereSchema>;
 
+export const ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH = 500;
+
+/**
+ * Whether a model can check a trigger's events, or a connected app's, against the owner's
+ * description: all but Git's and GitHub's.
+ */
+export const takesEventDescription = (source: string) => source !== "git" && source !== "github";
+
+const GIT_DESCRIPTION_ERROR = "Git and GitHub events take no description";
+
+/** Which events count, in the owner's own words. */
+export const RoutineEventDescriptionSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH);
+
 /** What one trigger's events must have to start the routine; every part given must pass. */
 export const RoutineEventFilterSchema = z
   .object({
     contains: RoutineEventContainsSchema.min(1).optional(),
     where: RoutineEventWhereSchema.refine((where) => Object.keys(where).length > 0).optional(),
+    description: RoutineEventDescriptionSchema.optional(),
   })
   .refine((filter) => Object.values(filter).some(Boolean), "Give a condition");
 export type RoutineEventFilter = z.infer<typeof RoutineEventFilterSchema>;
@@ -108,6 +126,10 @@ export const RoutineEventFiltersSchema = z
         }
       }
     }
+  })
+  .refine((filters) => !filters.git?.description, {
+    message: GIT_DESCRIPTION_ERROR,
+    path: ["git", "description"],
   });
 export type RoutineEventFilters = z.infer<typeof RoutineEventFiltersSchema>;
 
@@ -217,22 +239,29 @@ export const AppTriggerConfigSchema = z
     message: `App trigger config must be at most ${APP_TRIGGER_CONFIG_MAX_BYTES} bytes`,
   });
 
-export const AppTriggerRoutineSubscriptionSchema = z.object({
-  kind: z.literal("app"),
-  provider: AppTriggerSlugSchema,
-  app: AppTriggerSlugSchema,
-  event: AppTriggerEventSchema,
-  accountId: AppTriggerAccountIdSchema,
-  config: AppTriggerConfigSchema.optional(),
-  contains: SubscriptionContains,
-  where: SubscriptionWhere,
-});
+export const AppTriggerRoutineSubscriptionSchema = z
+  .object({
+    kind: z.literal("app"),
+    provider: AppTriggerSlugSchema,
+    app: AppTriggerSlugSchema,
+    event: AppTriggerEventSchema,
+    accountId: AppTriggerAccountIdSchema,
+    config: AppTriggerConfigSchema.optional(),
+    contains: SubscriptionContains,
+    where: SubscriptionWhere,
+    description: RoutineEventDescriptionSchema.optional(),
+  })
+  .refine((sub) => !sub.description || takesEventDescription(sub.app), {
+    message: GIT_DESCRIPTION_ERROR,
+    path: ["description"],
+  });
 
 const RoutineSubscriptionSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("webhook"),
     contains: SubscriptionContains,
     where: whereFieldsFor("webhook"),
+    description: RoutineEventDescriptionSchema.optional(),
   }),
   z.object({
     kind: z.literal("git"),
@@ -244,18 +273,21 @@ const RoutineSubscriptionSchema = z.discriminatedUnion("kind", [
     senders: RoutineEmailSendersSchema,
     contains: SubscriptionContains,
     where: whereFieldsFor("email"),
+    description: RoutineEventDescriptionSchema.optional(),
   }),
   z.object({
     kind: z.literal("chat"),
     provider: MessageProviderSchema,
     contains: SubscriptionContains,
     where: whereFieldsFor("chat"),
+    description: RoutineEventDescriptionSchema.optional(),
   }),
   z.object({
     kind: z.literal("event"),
     topic: SpaceEventTopicSchema,
     contains: SubscriptionContains,
     where: SubscriptionWhere,
+    description: RoutineEventDescriptionSchema.optional(),
   }),
   AppTriggerRoutineSubscriptionSchema,
 ]);
@@ -308,11 +340,13 @@ export const RoutineSubscriptionsSchema = z
 function filterParts(filter: RoutineEventFilter | undefined): {
   contains?: string[];
   where?: RoutineEventWhere;
+  description?: string;
 } {
   if (!filter) return {};
   return {
     ...(filter.contains?.length ? { contains: filter.contains } : {}),
     ...(filter.where && Object.keys(filter.where).length > 0 ? { where: filter.where } : {}),
+    ...(filter.description ? { description: filter.description } : {}),
   };
 }
 
@@ -370,7 +404,7 @@ export function legacyRoutineFromSubscriptions(
 
   for (const sub of subscriptions) {
     const filter = filterParts(sub);
-    const hasFilter = Boolean(filter.contains || filter.where);
+    const hasFilter = Object.keys(filter).length > 0;
     switch (sub.kind) {
       case "webhook":
         webhookEnabled = true;
@@ -394,12 +428,8 @@ export function legacyRoutineFromSubscriptions(
         break;
     }
   }
-  if (
-    watchFilter &&
-    (watchFilter.contains?.length || Object.keys(watchFilter.where ?? {}).length)
-  ) {
-    eventFilters.watch = watchFilter;
-  }
+  const watch = filterParts(watchFilter);
+  if (Object.keys(watch).length) eventFilters.watch = watch;
 
   return { webhookEnabled, githubEnabled, messageProvider, emailSenders, eventFilters };
 }

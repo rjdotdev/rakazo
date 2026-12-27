@@ -90,6 +90,7 @@ const scheduleTimingSpecs = {
       },
       contains: { type: "array", items: { type: "string" } },
       where: { type: "object" },
+      description: { type: "string" },
     },
     required: ["kind"],
   },
@@ -180,7 +181,7 @@ const scheduleCreateInputSchema = {
 };
 
 const SCHEDULE_CREATE_USE =
-  "Repeat: cron or every/unit; once: runAt, delayMinutes or delaySeconds; optional endAt. Events (on) alone or with repeats/watches: app {provider,app,event,accountId,config?} (discover connected app triggers with schedule_events), git: true (manual Git/GitHub webhook with routine URL and key), webhook: true, chat app, email owner/domain, or event topic. Filter: {contains:[phrases],where:{field:[values]}}.";
+  'Repeat: cron or every/unit; once: runAt, delayMinutes or delaySeconds; optional endAt. Events (on) alone or with repeats/watches: app {provider,app,event,accountId,config?} (discover connected app triggers with schedule_events), git: true (manual Git/GitHub webhook with routine URL and key), webhook: true, chat app, email owner/domain, or event topic. To filter, make the event an object: contains:[phrases] and/or where:{field:[values]}, beside its chat app, email senders (owner or domain), event topic or app fields; webhook and git need nothing else. All but Git and GitHub also take description, judged by meaning, for what words or fields cannot decide: {email:{senders:"domain",description:"a colleague asking for time off"}}.';
 
 function scheduleCreateTool(teammates: boolean): ConnectorTool {
   const routing = teammates
@@ -306,7 +307,7 @@ export const workTools: ConnectorTool[] = [
   {
     name: "schedule_update",
     description:
-      "Edit one of this bot's schedules, or another bot's by bot_id or exact bot_name, by routineId instead of cancelling and recreating it. Send only what changes: promptEdits for part of a prompt, not prompt. Timing fields replace the current timing; startAt alone moves the next run of the current repeat. active false pauses it. The result's changes lists each field that changed with its before and after; the prompt is returned only there, or its new length after promptEdits. A watch has no timing fields; everyMinutes changes how often it checks. For an MCP event watch, pass watch with kind mcp and the full mcpEvent to change its source, event or arguments. Omitted interval and quiet-check setting are kept. Providing contains or where replaces the payload filters; give an empty array or object to clear them. on replaces the routine's events; {} removes them.",
+      "Edit one of this bot's schedules, or another bot's by bot_id or exact bot_name, by routineId instead of cancelling and recreating it. Send only what changes: promptEdits for part of a prompt, not prompt. Timing fields replace the current timing; startAt alone moves the next run of the current repeat. active false pauses it. The result's changes lists each field that changed with its before and after; the prompt is returned only there, or its new length after promptEdits. A watch has no timing fields; everyMinutes changes how often it checks. For an MCP event watch, pass watch with kind mcp and the full mcpEvent to change its source, event or arguments. Omitted interval and quiet-check setting are kept. Providing contains, where or description replaces the payload filters; give an empty array, object or string to clear them. on replaces the routine's events; {} removes them.",
     inputSchema: {
       type: "object",
       properties: {
@@ -345,6 +346,7 @@ export const workTools: ConnectorTool[] = [
             loud: scheduleTimingSpecs.watch.properties.loud,
             contains: scheduleTimingSpecs.watch.properties.contains,
             where: scheduleTimingSpecs.watch.properties.where,
+            description: scheduleTimingSpecs.watch.properties.description,
           },
           required: ["kind", "mcpEvent"],
         },

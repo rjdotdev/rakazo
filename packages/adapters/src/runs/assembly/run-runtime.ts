@@ -347,27 +347,29 @@ export function createRunRuntime(
         webOrigin: env.webOrigin,
       })
     : undefined;
+  const judge = new ModelTeamChatEngagementJudge({
+    prisma: deps.prisma,
+    runtime,
+    secrets: deps.secretStore,
+    deploymentProvider: env.defaultProvider,
+    deploymentModel: env.defaultModel,
+    deploymentModelKey: env.deploymentModelKey,
+    allowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
+    ...(env.teamChatJudgeProvider && env.teamChatJudgeModel
+      ? {
+          providerOverride: env.teamChatJudgeProvider,
+          modelOverride: env.teamChatJudgeModel,
+        }
+      : {}),
+  });
   const teamChat = messaging
     ? new TeamChat({
         prisma: deps.prisma,
         events: deps.events,
         jobs: deps.jobs,
         isInstallationActive: isMessagingInstallationActive,
-        judge: new ModelTeamChatEngagementJudge({
-          prisma: deps.prisma,
-          runtime,
-          secrets: deps.secretStore,
-          deploymentProvider: env.defaultProvider,
-          deploymentModel: env.defaultModel,
-          deploymentModelKey: env.deploymentModelKey,
-          allowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
-          ...(env.teamChatJudgeProvider && env.teamChatJudgeModel
-            ? {
-                providerOverride: env.teamChatJudgeProvider,
-                modelOverride: env.teamChatJudgeModel,
-              }
-            : {}),
-        }),
+        judge,
+        eventJudge: judge,
       })
     : undefined;
   const executor = createRunExecutor({
@@ -437,6 +439,7 @@ export function createRunRuntime(
         }
       : undefined,
     messagingDelivery,
+    eventJudge: judge,
     web: executorDeps.web ?? createWebProvider(),
   });
   const pageRevisions = createPageRevisions({
@@ -448,6 +451,7 @@ export function createRunRuntime(
   });
   const jobHandlers = createBackgroundJobHandlers({
     pageRevisionWork: pageRevisions.work,
+    eventJudge: judge,
     executor,
     prisma: deps.prisma,
     sandbox: deps.sandbox,
@@ -479,7 +483,15 @@ export function createRunRuntime(
       meetingCalendar && (({ connectionId }) => meetingCalendar.sync(connectionId)),
     taskCallbackRootKey: taskCallbackRootKey(env.encryptionKey),
   });
-  return { runtime, executor, jobHandlers, messagingDelivery, teamChat, pageRevisions };
+  return {
+    runtime,
+    executor,
+    jobHandlers,
+    messagingDelivery,
+    teamChat,
+    pageRevisions,
+    eventJudge: judge,
+  };
 }
 
 type JobReconcilerDeps = Parameters<typeof createJobReconciler>[0];

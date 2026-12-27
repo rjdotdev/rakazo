@@ -1,27 +1,20 @@
 import {
   AppTriggerService,
   configuredAppTriggerRegistry,
-  formatAppTriggerPrompt,
-  linkedChatThread,
+  receiveAppEvents,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { RoutineSubscriptionsSchema } from "@rakazo/contracts";
-import { ClientError, routinesMatchingAppTrigger } from "@rakazo/core";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  accountDeactivated,
-  runAsTenant,
-  SpaceDeletionInProgressError,
-  spacePaused,
-} from "@rakazo/db";
+import { runAsTenant, SpaceDeletionInProgressError } from "@rakazo/db";
 import type { Hono } from "hono";
 import { z } from "zod";
 import { clientErrorStatus } from "../client-error-status.js";
 import { readBoundedBody } from "../http/http-body.js";
 import type { WebhookDeps } from "../webhooks/webhook-inbound.js";
-import { deliverWebhookEvent, WEBHOOK_MAX_BODY_BYTES } from "../webhooks/webhook-inbound.js";
+import { WEBHOOK_MAX_BODY_BYTES } from "../webhooks/webhook-inbound.js";
 
-type AppTriggerWebhookDeps = Pick<WebhookDeps, "prisma" | "events" | "jobs"> & {
+type AppTriggerWebhookDeps = Pick<WebhookDeps, "prisma" | "events" | "jobs" | "eventJudge"> & {
   appTriggers: AppTriggerService;
   authenticate?: (request: Request) => Promise<Actor | null>;
 };
@@ -60,85 +53,7 @@ export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookD
         provider,
         body,
         c.req.raw.headers,
-        async (event) => {
-          if (await accountDeactivated(deps.prisma, event.userId)) return;
-          if (await spacePaused(deps.prisma, event.spaceId)) return;
-
-          const rows = await deps.prisma.routine.findMany({
-            where: {
-              spaceId: event.spaceId,
-              userId: event.userId,
-              active: true,
-              bot: { userId: event.userId, archivedAt: null },
-              subscriptions: { array_contains: [{ kind: "app" }] },
-            },
-            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-            select: {
-              id: true,
-              botId: true,
-              memberUserId: true,
-              name: true,
-              prompt: true,
-              subscriptions: true,
-              modelProvider: true,
-              modelId: true,
-              thinkingLevel: true,
-            },
-          });
-          if (rows.length === 0) return;
-
-          const byBot = new Map<string, typeof rows>();
-          for (const row of rows) {
-            const list = byBot.get(row.botId) ?? [];
-            list.push(row);
-            byBot.set(row.botId, list);
-          }
-
-          const prompt = formatAppTriggerPrompt(event);
-          const routineEvent = {
-            text: event.summaryText,
-            field: (name: string) => event.fields[name],
-          };
-
-          for (const [botId, botRoutines] of byBot) {
-            const parsed = botRoutines.flatMap((row) => {
-              const subs = RoutineSubscriptionsSchema.safeParse(row.subscriptions);
-              return subs.success ? [{ ...row, subscriptions: subs.data }] : [];
-            });
-            const matched = routinesMatchingAppTrigger(
-              parsed,
-              {
-                provider: event.provider,
-                app: event.app,
-                event: event.event,
-                accountId: event.accountId,
-                ...(event.configHash !== undefined ? { configHash: event.configHash } : {}),
-              },
-              routineEvent,
-            );
-            if (matched.length === 0) continue;
-
-            const owner = { botId, spaceId: event.spaceId, userId: event.userId };
-            const chat = await linkedChatThread(deps.prisma, owner);
-            if (!chat) continue;
-
-            await deliverWebhookEvent(
-              deps,
-              {
-                bot: { id: botId, spaceId: event.spaceId, userId: event.userId },
-                threadId: chat.id,
-                memberUserId: chat.memberUserId,
-              },
-              {
-                prompt,
-                routines: matched,
-                source: "app_trigger",
-                idempotencyKey: event.idempotencyKey,
-                ownerChat: true,
-              },
-            );
-          }
-        },
+        (events) => receiveAppEvents(deps, events),
       );
 
       if (outcome === "not_found") return c.json({ error: "Not found" }, 404);

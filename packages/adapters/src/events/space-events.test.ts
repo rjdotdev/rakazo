@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { emitSpaceEvent, formatSpaceEventPrompt } from "./space-events.js";
 
 function fakeDeps(routines: Array<Record<string, unknown>> = [], sourceHop?: number) {
-  const jobs = { enqueue: vi.fn(async () => undefined) };
+  const jobs = { enqueue: vi.fn(async () => undefined), cancel: vi.fn(async () => undefined) };
   const prisma = {
     space: { findUnique: vi.fn(async () => ({ pausedAt: null })) },
     routine: { findMany: vi.fn(async () => routines) },
@@ -100,6 +100,40 @@ describe("emitSpaceEvent", () => {
       secrets: [],
     });
     expect(result).toEqual({ ok: true, topic: "feature.ready" });
+  });
+
+  it("checks a described routine's event, and starts nothing when it does not fit", async () => {
+    const deps = fakeDeps([
+      {
+        id: "routine-1",
+        botId: "bot-1",
+        name: "Outages",
+        prompt: "Page me",
+        subscriptions: [{ kind: "event", topic: "server.note", description: "an outage" }],
+      },
+    ]);
+    vi.mocked(deps.prisma.thread.findFirst).mockResolvedValue({
+      id: "thread-1",
+      bot: { conversationMode: "shared" },
+    } as never);
+    const fits = vi.fn(async (_question: { description: string; event: string }) => false);
+    await emitSpaceEvent({ ...deps, eventJudge: { fits } }, sender, {
+      topic: "server.note",
+      data: { note: "all good" },
+      deliveryKey: "k1",
+      secrets: [],
+    });
+    await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
+    expect(fits.mock.calls[0]![0].description).toBe("an outage");
+    expect(JSON.parse(fits.mock.calls[0]![0].event)).toEqual({
+      topic: "server.note",
+      from: "Monitor",
+      data: { note: "all good" },
+    });
+    await vi.waitFor(() => expect(deps.jobs.cancel).toHaveBeenCalledOnce());
+    expect(vi.mocked(deps.jobs.enqueue).mock.calls.map(([job]) => job.name)).toEqual([
+      "routine_event.check",
+    ]);
   });
 
   it("escapes closing untrusted payload tags in formatted prompts", () => {
