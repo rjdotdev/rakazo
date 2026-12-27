@@ -25,11 +25,13 @@ export function messageRowLayout(
       block.kind === "app_connect" ||
       block.kind === "feedback_receipt" ||
       block.kind === "mcp_approval" ||
+      block.kind === "trial_upgrade" ||
       block.kind === "tool_question" ||
       block.kind === "app" ||
       block.kind === "page" ||
       block.kind === "phone_call" ||
       block.kind === "products" ||
+      block.kind === "money" ||
       // Stacked approval buttons stretch to the iOS menu trigger and cannot size it themselves.
       // Answered questions keep their options, while answered approvals lose their buttons.
       (block.kind === "ask" &&

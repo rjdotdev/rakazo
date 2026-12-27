@@ -56,6 +56,7 @@ import {
   SettledApprovalRow,
 } from "../cards/SettledApprovalRow";
 import { ToolQuestionCard } from "../cards/ToolQuestionCard";
+import { TrialUpgradeCard } from "../cards/TrialUpgradeCard";
 import { AttachmentFile } from "../media/attachment-file";
 import { AudioAttachment } from "../media/audio-attachment";
 import { ImageAttachmentDeck } from "../media/image-attachment-deck";
@@ -69,6 +70,7 @@ import { AskBlock } from "./ask-block";
 import { EmailApprovalDetail } from "./email-approval-detail";
 import { McpAppCard } from "./mcp-app-card";
 import type { MessageRowActions } from "./message-row";
+import { MoneyCard } from "./money-card";
 import { PeerReceiptLine } from "./peer-receipt-line";
 import { ProductsBlockView } from "./products-block";
 import { RoutineEventRows } from "./routine-event-row";
@@ -141,6 +143,7 @@ function isOwnCardBlock(block: MessageBlock): boolean {
     isSpecialMessageBlock(block) ||
     block.kind === "page" ||
     block.kind === "products" ||
+    block.kind === "money" ||
     block.kind === "app" ||
     block.kind === "feedback_receipt" ||
     block.kind === "tool_question"
@@ -189,6 +192,15 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
             messageId: message.id,
             offset: productOffset(message.blocks, message.blocks.indexOf(first)),
           }}
+        />
+      );
+    if (first.kind === "money")
+      return (
+        <MoneyCard
+          key={`money-${index}`}
+          message={message}
+          block={first}
+          actionProps={props.actionProps}
         />
       );
     if (first.kind === "app")
@@ -336,6 +348,10 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     (block): block is Extract<MessageBlock, { kind: "mcp_approval" }> =>
       block.kind === "mcp_approval",
   );
+  const trialUpgradeBlocks = message.blocks.filter(
+    (block): block is Extract<MessageBlock, { kind: "trial_upgrade" }> =>
+      block.kind === "trial_upgrade",
+  );
   const undoBlock = message.blocks.find(isUndoableChange);
   if (undoBlock?.kind === "ask") return <ChangeUndo block={undoBlock} />;
   const ask = message.blocks.find(
@@ -374,6 +390,13 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
             threadId={message.threadId}
             messageId={message.id}
             block={block}
+            accessibilityActions={actionProps.accessibilityActions}
+            onAccessibilityAction={actionProps.onAccessibilityAction}
+          />
+        ))}
+        {trialUpgradeBlocks.map((block, index) => (
+          <TrialUpgradeCard
+            key={`${block.feature}-${index}`}
             accessibilityActions={actionProps.accessibilityActions}
             onAccessibilityAction={actionProps.onAccessibilityAction}
           />
@@ -840,6 +863,13 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
           actionProps={actionProps}
           surfaceGestures={surfaceGestures}
           userBubble={userBubble}
+        />
+      ))}
+      {trialUpgradeBlocks.map((block, index) => (
+        <TrialUpgradeCard
+          key={`${block.feature}-${index}`}
+          accessibilityActions={actionProps.accessibilityActions}
+          onAccessibilityAction={actionProps.onAccessibilityAction}
         />
       ))}
       {choiceBlocks.map((block, index) => (

@@ -17,6 +17,7 @@ import {
   replyAttachment,
 } from "./message-replies.js";
 import { isDeliveryMessage } from "./message-visibility.js";
+import { moneyTextLines } from "./money.js";
 
 export { MAX_QUOTABLE_SOURCE_LENGTH } from "./message-replies.js";
 
@@ -209,6 +210,8 @@ function replyBlockText(block: MessageBlock): string {
       return block.name;
     case "products":
       return block.items.map((item) => item.title).join(", ");
+    case "money":
+      return moneyTextLines(block)[0] ?? "";
     case "app":
       return block.server;
     case "point_source":
@@ -217,6 +220,8 @@ function replyBlockText(block: MessageBlock): string {
       return block.question.source;
     case "feedback_receipt":
       return block.description;
+    case "trial_upgrade":
+      return "Start plan now";
     case "import_setup":
       if (block.undone) return "";
       return block.items.map((item) => ("name" in item ? item.name : item.title)).join(", ");

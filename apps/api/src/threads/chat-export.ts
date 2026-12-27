@@ -9,6 +9,7 @@ import {
   isQuestionAskBlock,
   isSecretAskBlock,
   MAX_RPC_RESPONSE_BYTES,
+  moneyTextLines,
   productTextLines,
   resolveAskChoice,
 } from "@rakazo/core";
@@ -149,6 +150,11 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
       .map((line) => `- ${line}`)
       .join("\n"),
   ],
+  money: (block) => [
+    moneyTextLines(block)
+      .map((line) => `- ${line}`)
+      .join("\n"),
+  ],
   point_source: (block) => [titled("↖", `${block.app}: ${block.label}`)],
   page: (block) => [titled("📄", block.title)],
   chart: (block) => [titled("📊", block.name)],
@@ -189,6 +195,8 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
   delivery: omitted,
   // The first-run checklist of what an import brought over: setup, not conversation.
   import_setup: omitted,
+  // Inline billing prompt to end a free trial early: setup, not conversation.
+  trial_upgrade: omitted,
 };
 
 function blockParts<K extends MessageBlock["kind"]>(block: Block<K>): string[] {

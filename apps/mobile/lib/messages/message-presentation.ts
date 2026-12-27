@@ -25,10 +25,12 @@ export function messageHasInlineControls(blocks: readonly MessageBlock[]): boole
       block.kind === "ask" ||
       block.kind === "app_connect" ||
       block.kind === "mcp_approval" ||
+      block.kind === "trial_upgrade" ||
       block.kind === "tool_question" ||
       block.kind === "import_setup" ||
       block.kind === "phone_call" ||
-      block.kind === "products",
+      block.kind === "products" ||
+      block.kind === "money",
   );
 }
 
@@ -43,6 +45,7 @@ function isCardBlock(block: MessageBlock): boolean {
     block.kind === "app_connect" ||
     block.kind === "choice" ||
     block.kind === "computer" ||
+    block.kind === "trial_upgrade" ||
     block.kind === "import_setup"
   );
 }
@@ -74,7 +77,14 @@ export function splitMessageBlocks(
 
 export function hasMessageSenderContent(blocks: readonly MessageBlock[]): boolean {
   if (blocks.some((block) => block.kind === "ask") || isCenteredAgentEvent(blocks)) return false;
-  if (blocks.every((block) => block.kind === "app_connect" || block.kind === "mcp_approval")) {
+  if (
+    blocks.every(
+      (block) =>
+        block.kind === "app_connect" ||
+        block.kind === "mcp_approval" ||
+        block.kind === "trial_upgrade",
+    )
+  ) {
     return false;
   }
   return messagePresentationSegments(blocks).length > 0;

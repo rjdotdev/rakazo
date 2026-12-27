@@ -18,6 +18,7 @@ import {
   blocksWithoutQuoteComments,
   botNameColor,
   isPeerReceiptBlocks,
+  isPendingSendMessage,
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
@@ -66,7 +67,6 @@ import { replyRendered } from "../../../lib/platform/reply-timing";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { AvatarDownloadMenu } from "../bots/avatar-download-menu";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
-import { ImportSetupCard } from "../bots/import-setup-card";
 import { PointSourceCard } from "../point-ask/point-ask-lazy";
 import { PointPanelContext } from "../point-ask/point-panel-context";
 import { QuoteWells, ReplyLine } from "./chat-context";
@@ -83,10 +83,16 @@ import {
   McpApprovalCard,
 } from "./message-cards";
 import { MessageHoverActions } from "./message-hover-actions";
+import { MoneyCard } from "./money/lazy-money-card";
 import { RoutineEventRow } from "./routine-event-row";
+import { TrialUpgradeCard } from "./trial-upgrade-card";
 
 const ProductMessage = lazyComponent(() =>
   import("./product-message").then((module) => module.ProductMessage),
+);
+
+const ImportSetupCard = lazyComponent(() =>
+  import("../bots/import-setup-card").then((module) => module.ImportSetupCard),
 );
 
 const McpAppCard = lazyComponent(() =>
@@ -125,6 +131,7 @@ export const MessageView = memo(function MessageView({
   mentionTargets,
   peerBot,
   replyParent,
+  onViewReplies,
   onJumpToMessage,
   onRefresh,
   onBotChanged,
@@ -177,6 +184,7 @@ export const MessageView = memo(function MessageView({
     botId: string,
   ) => { name?: string; color: string; status?: string; avatarSet?: BotAvatarSet } | undefined;
   replyParent?: ThreadMessage;
+  onViewReplies?: (id: string) => void;
   onJumpToMessage?: (messageId: string) => void;
   onRefresh: () => Promise<void>;
   onBotChanged: () => Promise<void>;
@@ -356,23 +364,25 @@ export const MessageView = memo(function MessageView({
           </div>
         </div>
       ) : null}
-      <ReplyLine
-        target={artifactTarget}
-        message={message}
-        meId={meId}
-        fallbackText={replyParent ? previewMessageText(replyParent) : undefined}
-        author={messageAuthorName(
-          {
-            role: message.replyPreview?.role ?? replyParent?.role,
-            botId: message.replyPreview?.botId ?? replyParent?.botId,
-            author: message.replyPreview?.author ?? replyParent?.author,
-          },
-          meId,
-          (botId) => (botId ? peerBot(botId)?.name : undefined) ?? memberName?.(botId),
-          { you: t`You`, bot: t`Bot` },
-        )}
-        onJump={onJumpToMessage}
-      />
+      {onViewReplies && message.role === "user" && !isPendingSendMessage(message) ? (
+        <ReplyLine
+          target={artifactTarget}
+          message={message}
+          meId={meId}
+          fallbackText={replyParent ? previewMessageText(replyParent) : undefined}
+          author={messageAuthorName(
+            {
+              role: message.replyPreview?.role ?? replyParent?.role,
+              botId: message.replyPreview?.botId ?? replyParent?.botId,
+              author: message.replyPreview?.author ?? replyParent?.author,
+            },
+            meId,
+            (botId) => (botId ? peerBot(botId)?.name : undefined) ?? memberName?.(botId),
+            { you: t`You`, bot: t`Bot` },
+          )}
+          onViewReplies={onViewReplies}
+        />
+      ) : null}
     </>
   );
   if (isNarration) {
@@ -623,6 +633,15 @@ export const MessageView = memo(function MessageView({
               </ErrorBoundary>
             );
           }
+          if (block.kind === "money") {
+            return (
+              <ErrorBoundary key={i} fallback={<SectionLoadFailed />}>
+                <Suspense fallback={null}>
+                  <MoneyCard message={message} block={block} />
+                </Suspense>
+              </ErrorBoundary>
+            );
+          }
           if (block.kind === "chart") {
             return (
               <div key={i} className="flex justify-start">
@@ -678,13 +697,17 @@ export const MessageView = memo(function MessageView({
           }
           if (block.kind === "import_setup") {
             return (
-              <div key={i} className="flex justify-start">
-                <ImportSetupCard
-                  botId={"botId" in artifactTarget ? artifactTarget.botId : message.botId}
-                  block={block}
-                  onOpen={onOpenImportSetup}
-                />
-              </div>
+              <ErrorBoundary key={i} fallback={<SectionLoadFailed />}>
+                <Suspense fallback={null}>
+                  <div className="flex justify-start">
+                    <ImportSetupCard
+                      botId={"botId" in artifactTarget ? artifactTarget.botId : message.botId}
+                      block={block}
+                      onOpen={onOpenImportSetup}
+                    />
+                  </div>
+                </Suspense>
+              </ErrorBoundary>
             );
           }
           if (block.kind === "mcp_approval") {
@@ -698,6 +721,13 @@ export const MessageView = memo(function MessageView({
                   messageId={message.id}
                   block={block}
                 />
+              </div>
+            );
+          }
+          if (block.kind === "trial_upgrade") {
+            return (
+              <div key={i} className="flex justify-start">
+                <TrialUpgradeCard />
               </div>
             );
           }

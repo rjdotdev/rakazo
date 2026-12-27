@@ -7,6 +7,7 @@ import {
   isAppConnectionFollowUp,
   isCallClientNonce,
   isConversationalRun,
+  isDirectOwnerChatRun,
   isOwnerStartedRun,
   messagingChannelPrivacyBlock,
   messagingDmSurfaceNote,
@@ -78,6 +79,7 @@ import {
   devSandboxAvailability,
   dispatchToolName,
   offersAgentConnectionTools,
+  SHARED_CHAT_HIDDEN_TOOLS,
   selectBuiltinToolsForRun,
   unavailableBuiltinToolReasons,
 } from "../tools/run-tool-selection.js";
@@ -674,6 +676,14 @@ export async function resolveRunCapabilities(
     (origin?.sourceMessage ?? sourceMessage)?.role === "user",
     nonOwnerChatRun,
   );
+  // An SMS or RCS sender may be forged, so its run asks as if the owner were away.
+  const directOwnerChatRun =
+    !parts.records.unverifiedSenderRun &&
+    isDirectOwnerChatRun(
+      conversationRun.trigger,
+      (origin?.sourceMessage ?? sourceMessage)?.role === "user",
+      nonOwnerChatRun,
+    );
   const callClientNonceForRun = sourceClientNonce;
   const voiceCall = isCallClientNonce(sourceClientNonce);
   const acceptsImages =
@@ -687,7 +697,12 @@ export async function resolveRunCapabilities(
     browser.describe().capabilities.page &&
     ((await deps.sandbox.offersPageBrowser?.(parts.computer.storedComputer.homeKey)) ?? true) &&
     !heldForTakeover;
-  const disabledBuiltinTools = disabledBuiltinToolSet(bot.disabledBuiltinTools);
+  const disabledBuiltinTools = disabledBuiltinToolSet([
+    ...(bot.disabledBuiltinTools ?? []),
+    ...(nonOwnerChatRun || parts.records.channelId || conversationThread.externalConversationId
+      ? SHARED_CHAT_HIDDEN_TOOLS
+      : []),
+  ]);
   const replyMode = runReplyMode(run.trigger, bot.replyMode, disabledBuiltinTools);
   const botEmail = emailName ? `${emailName.name}@${deps.inboundEmailDomain}` : null;
   // The inbox is the owner's mail: read only in their own runs, never in a group or channel, and
@@ -707,6 +722,7 @@ export async function resolveRunCapabilities(
     computerModel,
     sourceMessage,
     ownerStartedRun,
+    directOwnerChatRun,
     callClientNonceForRun,
     voiceCall,
     acceptsImages,
@@ -768,6 +784,7 @@ export async function selectRunTools(
     graphicalToolsAllowed,
     hasMessagingIdentity,
     ownerStartedRun,
+    directOwnerChatRun,
     pageBrowserAllowed,
     paymentWalletEnabled,
     phoneAppUsage,
@@ -867,7 +884,7 @@ export async function selectRunTools(
       paymentWalletEnabled,
       messagingChannelRun: nonOwnerChatRun,
       voiceCall,
-      disabledBuiltinTools: bot.disabledBuiltinTools,
+      disabledBuiltinTools: [...disabledBuiltinTools],
       fleetManagement: bot.fleetManagement,
       createBotsAllowed,
       hasTeammates: teammates.length > 0,
@@ -917,9 +934,11 @@ export async function selectRunTools(
     botId: bot.id,
     taskPrompt: task.prompt,
     ownerStartedRun,
+    directOwnerChatRun,
     messagingChannelRun: nonOwnerChatRun,
     sourceMessage,
-    ownerChatMessageBlocks: nonOwnerChatRun ? undefined : sourceBlocks,
+    ownerChatMessageBlocks:
+      nonOwnerChatRun || parts.records.unverifiedSenderRun ? undefined : sourceBlocks,
   });
   const recordedHistory = history.flatMap((entry) =>
     entry.role === "user" && containsMeetingTranscript(entry.content) ? [entry.content] : [],
