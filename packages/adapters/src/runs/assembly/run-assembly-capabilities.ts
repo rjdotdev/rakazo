@@ -517,6 +517,7 @@ export async function preloadRunMetadata(
             select: { name: true },
           })
         : null,
+      // Groups use their own roster.
       conversationThread.groupId || meetingRecap
         ? []
         : deps.prisma.bot.findMany({
@@ -530,6 +531,7 @@ export async function preloadRunMetadata(
             orderBy: { createdAt: "asc" },
             take: BOT_DIRECTORY_LIMIT,
           }),
+      // Another group the bot belongs to, which message_group can post into.
       meetingRecap
         ? []
         : deps.prisma.chatGroup.findMany({
@@ -563,7 +565,7 @@ export async function resolveRunCapabilities(
     thread: ThreadHistory;
     model: StartedTurnModel;
     computer: PreparedRunComputer;
-    preloaded?: PreloadedRunMetadata;
+    preloaded: PreloadedRunMetadata;
   },
 ) {
   const { browser } = services;
@@ -576,7 +578,8 @@ export async function resolveRunCapabilities(
   const { credential, resolved, runModelId, runModelProvider, scripted, thinkingLevel } =
     parts.model;
   const { computerAvailable, graphical, modelSeesImages } = parts.computer;
-  const [groupContext, hasMessagingIdentity, paymentWalletEnabled, emailName] = await Promise.all([
+  const { hasMessagingIdentity, emailName } = parts.preloaded;
+  const [groupContext, paymentWalletEnabled] = await Promise.all([
     conversationThread.groupId
       ? loadGroupContext(
           deps.prisma,
@@ -585,9 +588,6 @@ export async function resolveRunCapabilities(
           Boolean(people),
         )
       : undefined,
-    parts.preloaded
-      ? parts.preloaded.hasMessagingIdentity
-      : (deps.messaging?.hasIdentity(bot, parts.records.privateMemberUserId) ?? false),
     deps.paymentWallet
       ? paymentWalletConnected(
           {
@@ -599,14 +599,6 @@ export async function resolveRunCapabilities(
           run.userId,
         )
       : false,
-    parts.preloaded
-      ? parts.preloaded.emailName
-      : deps.inboundEmailDomain
-        ? deps.prisma.botEmailAddress.findUnique({
-            where: { botId: bot.id },
-            select: { name: true },
-          })
-        : null,
   ]);
   // Only a turn in the app can carry a request to connect one.
   const chatApps =
@@ -755,7 +747,7 @@ export async function selectRunTools(
     capabilities: RunCapabilities;
     meetingTranscriptsAvailable?: boolean;
     media: RunMediaSources;
-    preloaded?: PreloadedRunMetadata;
+    preloaded: PreloadedRunMetadata;
   },
 ) {
   const { contextStrategy, paidServices, credentialProxy } = services;
@@ -805,53 +797,17 @@ export async function selectRunTools(
           (sourceMessage && mayBeChannelMessage(sourceMessage)),
       ),
   );
-  const [
-    teammates,
-    otherGroups,
-    sandbox,
-    macApps,
-    phoneAccess,
-    teamChatCapabilities,
-    createBotsAllowed,
-  ] = await Promise.all([
-    // Groups use their own roster.
-    parts.preloaded
-      ? parts.preloaded.teammates
-      : conversationThread.groupId
-        ? []
-        : deps.prisma.bot.findMany({
-            where: {
-              spaceId: run.spaceId,
-              archivedAt: null,
-              id: { not: bot.id },
-              thread: { isNot: null },
-            },
-            select: { id: true, name: true, description: true },
-            orderBy: { createdAt: "asc" },
-            take: BOT_DIRECTORY_LIMIT,
-          }),
-    // Another group the bot belongs to, which message_group can post into.
-    parts.preloaded
-      ? parts.preloaded.otherGroups
-      : deps.prisma.chatGroup.findMany({
-          where: {
-            spaceId: run.spaceId,
-            archivedAt: null,
-            thread: { isNot: null },
-            members: { some: { botId: bot.id } },
-            ...(conversationThread.groupId ? { id: { not: conversationThread.groupId } } : {}),
-          },
-          select: { id: true },
-          take: 1,
-        }),
-    computerAvailable
-      ? devSandboxAvailability(deps.sandbox, run.userId, parts.capabilities.computerKind)
-      : undefined,
-    macAppsAvailable(deps.prisma, run, sourceMessage?.nativeCalendarDeviceDigest),
-    phoneCallToolAccess(deps, run, parts),
-    teamChatRunCapabilities(deps, run, conversationThread),
-    mayCreateBots(deps.prisma, run, parts.records.policy),
-  ]);
+  const { teammates, otherGroups } = parts.preloaded;
+  const [sandbox, macApps, phoneAccess, teamChatCapabilities, createBotsAllowed] =
+    await Promise.all([
+      computerAvailable
+        ? devSandboxAvailability(deps.sandbox, run.userId, parts.capabilities.computerKind)
+        : undefined,
+      macAppsAvailable(deps.prisma, run, sourceMessage?.nativeCalendarDeviceDigest),
+      phoneCallToolAccess(deps, run, parts),
+      teamChatRunCapabilities(deps, run, conversationThread),
+      mayCreateBots(deps.prisma, run, parts.records.policy),
+    ]);
   const builtins = [
     ...selectBuiltinToolsForRun({
       macApps,
