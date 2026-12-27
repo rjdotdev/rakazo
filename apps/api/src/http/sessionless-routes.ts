@@ -5,6 +5,8 @@
 export const INBOUND_DELIVERY_ROUTES = {
   "POST /api/v1/bots/:botId/webhook": "the bot's webhook secret as a bearer token",
   "POST /api/v1/bots/:botId/github": "a body signature made with the bot's webhook secret",
+  "POST /api/v1/triggers/webhook/:provider":
+    "the trigger provider's signature or push identity, verified by its adapter",
   "POST /api/meetings/calendar/webhook": "the calendar provider’s timestamped body signature",
   "POST /api/meetings/events": "the meeting provider’s timestamped body signature",
   "POST /api/v1/email/inbound": "the mail relay's shared secret as a bearer token",
@@ -78,6 +80,8 @@ export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
     "public: reads a public GitHub repository anonymously, limited per address",
   "GET /api/v1/assets/mermaid.js": "public: a script that is the same for every caller",
   "GET /api/v1/assets/page-runtime.js": "public: a script that is the same for every caller",
+  "GET /api/v1/assets/page-library-d3.js": "public: a script that is the same for every caller",
+  "GET /api/v1/assets/page-library-three.js": "public: a script that is the same for every caller",
   "GET /api/v1/assets/chart-runtime.js": "public: a script that is the same for every caller",
   "GET /api/v1/openapi.json": "public: the API's description, the same for every caller",
   "GET /.well-known/apple-app-site-association":

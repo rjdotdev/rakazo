@@ -1,9 +1,15 @@
 import type { PageVisibility } from "@rakazo/contracts";
-import { PAGE_LIST_MAX_LIMIT, PAGE_TITLE_MAX_LENGTH } from "@rakazo/contracts";
+import {
+  PAGE_LIST_MAX_LIMIT,
+  PAGE_SOURCE_MAX_BYTES,
+  PAGE_TITLE_MAX_LENGTH,
+} from "@rakazo/contracts";
+import { PAGE_LIBRARIES_GUIDE } from "@rakazo/page-kit/validate";
 import sharp from "sharp";
 import type { Mock } from "vitest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TOOL_RESULT_TEXT_LIMIT } from "../../runtime/pi/pi-runtime-limits.js";
+import { serializeToolResult } from "../../runtime/pi/tools/pi-runtime-tool-result.js";
 import type { RunContext } from "../assembly/run-context.js";
 
 const publishMessage = vi.fn();
@@ -47,7 +53,7 @@ function context(
     bot: { id: "bot-1" },
     thread: { groupId: null },
     secrets,
-    state: { tainted: false },
+    state: { outsideText: "" },
     trust: { loadAutoReviewPreference: async () => ({ skipApprovals }) },
   } as never;
 }
@@ -100,20 +106,20 @@ describe("save_page", () => {
     expect(publishSpaceChange).toHaveBeenCalledExactlyOnceWith("pages:user-1", "pages");
   });
 
-  it("taints the run when it reads a page's stored source, but not when it saves one", async () => {
+  it("records outsideText when it reads a page's stored source, but not when it saves one", async () => {
     const read = context({}, { currentVersion: 2 });
     const result = (await pageTools.save_page!(read, call({ pageId: "page-1" }))) as Record<
       string,
       unknown
     >;
     expect(result.source).toBe(source("Plan"));
-    expect((read as { state: { tainted: boolean } }).state.tainted).toBe(true);
+    expect((read as { state: { outsideText: string } }).state.outsideText).toContain("plan");
 
     const tx = { page: { create: vi.fn(async () => ({ id: "page-2", title: "New" })) } };
     const save = context(tx);
     await pageTools.save_page!(save, call({ title: "New", source: source("New") }));
     expect(tx.page.create).toHaveBeenCalledTimes(1);
-    expect((save as { state: { tainted: boolean } }).state.tainted).toBe(false);
+    expect((save as { state: { outsideText: string } }).state.outsideText).toBe("");
   });
 
   it("treats an empty edits list as not sent, as it does a blank title or source", async () => {
@@ -248,7 +254,7 @@ describe("listing pages", () => {
         { pageId: "page-1", title: "Plan", updatedAt: "2026-11-01T00:00:00.000Z" },
       ],
     });
-    expect((ctx as { state: { tainted: boolean } }).state.tainted).toBe(true);
+    expect(ctx.state.outsideText).toContain("deals");
   });
 
   it("reaches a member's private-chat pages only from that member's private chat", async () => {
@@ -351,7 +357,7 @@ describe("listing pages", () => {
   it("answers an empty list when the bot has no pages", async () => {
     const { ctx } = listing([]);
     expect(await pageTools.save_page!(ctx, call({ list: true }))).toEqual({ pages: [] });
-    expect((ctx as { state: { tainted: boolean } }).state.tainted).toBe(false);
+    expect(ctx.state.outsideText).toBeFalsy();
   });
 });
 
@@ -539,7 +545,6 @@ describe("saving a page's pictures", () => {
     ctx: unknown,
     artifact: { storageKey: string } | null,
     bytes?: Uint8Array,
-    trustedSites: string[] = [],
     rules: unknown[] = [],
   ) {
     const run = ctx as {
@@ -558,8 +563,6 @@ describe("saving a page's pictures", () => {
       context: { signal: new AbortController().signal },
     });
     Object.assign(run.trust, {
-      searchResultUrls: new Set<string>(),
-      loadTrustedSites: async () => new Set(trustedSites),
       loadApprovalRules: async () => rules,
     });
     return ctx as never;
@@ -641,24 +644,6 @@ describe("saving a page's pictures", () => {
     ).rejects.toThrow("database went away");
     const deps = (ctx as { deps: { artifacts: { remove: ReturnType<typeof vi.fn> } } }).deps;
     expect(deps.artifacts.remove).toHaveBeenCalledWith("object:picture", expect.anything());
-  });
-
-  it("refuses a web picture from a site this run was not given, and saves nothing", async () => {
-    const tx = { page: { create: vi.fn() } };
-    const ctx = withFiles(context(tx), null);
-    const result = (await pageTools.save_page!(
-      ctx,
-      call({
-        title: "Trip",
-        source: pictured("hotel"),
-        images: { hotel: "https://img.example.com/lobby.jpg?q=note" },
-      }),
-    )) as Record<string, unknown>;
-    expect(result).toMatchObject({ unchanged: true, error: expect.stringMatching(/nothing/) });
-    expect(result.problems).toEqual([
-      "Image hotel: example.com needs approval first; open the address with web_fetch, then save again.",
-    ]);
-    expect(tx.page.create).not.toHaveBeenCalled();
   });
 
   it("starts no computer for a picture path when the bot cannot read computer files", async () => {
@@ -745,7 +730,7 @@ describe("saving a page's pictures", () => {
     for (const effect of ["deny", "require_approval"]) {
       const tx = { page: { create: vi.fn() } };
       const rule = { effect, matchKind: "site", matchValue: "example.com" };
-      const ctx = withFiles(context(tx), null, undefined, ["example.com"], [rule]);
+      const ctx = withFiles(context(tx), null, undefined, [rule]);
       const result = (await pageTools.save_page!(
         ctx,
         call({
@@ -916,4 +901,86 @@ describe("saving a page with live sources", () => {
     expect(result.error).toBeUndefined();
     expect(tx.page.create).toHaveBeenCalledTimes(1);
   });
+});
+
+describe("refreshing a page's data", () => {
+  const createdAt = new Date("2026-11-02T09:00:00Z");
+  const declared = (rows: number[], asOf: string) =>
+    `/* page-sources\n${JSON.stringify({ sales: { snapshot: { rows }, asOf } })}\n*/\n${source("Plan")}`;
+
+  function refresh(visibility: PageVisibility = "private", secrets: string[] = []) {
+    const tx = {
+      page: {
+        updateMany: vi.fn(async () => ({ count: 1 })),
+        findUniqueOrThrow: vi.fn(async () => ({ title: "Plan" })),
+      },
+      pageVersion: { create: vi.fn() },
+    };
+    const ctx = context(tx, { currentVersion: 1, visibility }, secrets) as RunContext;
+    ctx.run.createdAt = createdAt;
+    ctx.deps.prisma.page.findFirst = vi.fn(async () => ({
+      id: "page-1",
+      title: "Plan",
+      visibility,
+      currentVersion: 1,
+      versions: [{ source: declared([1], "2026-10-01") }],
+    })) as never;
+    return { tx, ctx };
+  }
+
+  it("holds a shared page's refresh for approval, then stores what the card showed", async () => {
+    const { tx, ctx } = refresh("link");
+    const held = request({ pageId: "page-1", data: { sales: { rows: [1, 2] } } });
+    await holdSharedPageSave(ctx, held as never);
+    expect(held.heldForApproval).toBe(true);
+    expect(held.fleetSummary?.lines.join("\n")).toContain(createdAt.toISOString());
+    expect(held.args).toMatchObject({ source: declared([1, 2], createdAt.toISOString()) });
+    expect(held.args).not.toHaveProperty("data");
+    const replay = call(held.args, { nextApprovedTool: "save_page" });
+    expect(await pageTools.save_page!(ctx, replay)).toMatchObject({ version: 2 });
+    expect(tx.pageVersion.create).toHaveBeenCalledExactlyOnceWith({
+      data: expect.objectContaining({ source: declared([1, 2], createdAt.toISOString()) }),
+    });
+  });
+
+  it.each([
+    [{ data: { missing: 1 } }, /no source "missing"/],
+    [{ data: { sales: 'FAKE"PAGE_SECRET' } }, /secret/],
+    [{ data: { sales: "x".repeat(PAGE_SOURCE_MAX_BYTES) } }, /problems/],
+    [{ data: { sales: 1 }, source: source("Plan") }, /only one/],
+  ])("refuses a refresh it cannot store safely and saves nothing", async (args, error) => {
+    const { tx, ctx } = refresh("link", ['FAKE"PAGE_SECRET']);
+    const held = request({ pageId: "page-1", ...args });
+    await holdSharedPageSave(ctx, held as never);
+    expect(held.heldForApproval).toBe(false);
+    const result = await pageTools.save_page!(ctx, call(held.args));
+    expect(result).toMatchObject({ error: expect.stringMatching(error) });
+    expect(tx.pageVersion.create).not.toHaveBeenCalled();
+  });
+});
+
+it("keeps the page basics in the guide a bot receives, and hands out the library section whole", async () => {
+  const received = async (args: Record<string, unknown>) =>
+    serializeToolResult(
+      await pageTools.save_page!(context({}), call(args)),
+      undefined,
+      "save_page",
+      args,
+    );
+  // The guide is over the result limit, so its middle never arrives; these must stand before it.
+  const guide = await received({ help: true });
+  for (const basics of [
+    "lang?, palette?: [colour], sources?: [url]}: the page.",
+    "- PageHero {eyebrow?, eyebrowMark?}",
+    "PageMeta: a byline or date line.",
+    "- Section {heading?, id?, caption?, actions?, collapsible?, defaultOpen?}",
+    "- TableOfContents {items: [{label, id, depth?}], title?}: ",
+    "links that follow the reader's position",
+  ])
+    expect(guide).toContain(basics);
+  expect(guide).toContain('save_page {help: true, query: \\"libraries\\"}');
+  expect(guide).not.toContain("import * as THREE");
+  expect(await received({ help: true, query: "libraries" })).toBe(
+    JSON.stringify({ guide: PAGE_LIBRARIES_GUIDE }),
+  );
 });
