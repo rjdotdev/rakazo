@@ -232,6 +232,7 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
     });
     const owner = as(userId);
     const teammate = as(teammateId);
+    const teammateConnectionId = randomUUID();
     const now = new Date();
     try {
       await runAsSystem("seed meeting control fixture", async () => {
@@ -271,7 +272,7 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         });
         for (const [id, booker] of [
           [connectionId, userId],
-          [randomUUID(), teammateId],
+          [teammateConnectionId, teammateId],
         ] as const) {
           await prisma.meetingCalendarConnection.create({
             data: { id, spaceId, userId: booker, provider: "emulator", externalCalendarId: id },
@@ -326,8 +327,15 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
 
       // A calendar sync holds the moved meeting's new booking and then needs the old one.
       const movedId = randomUUID();
-      await runAsSystem("book the moved meeting", () =>
-        prisma.meetingSession.create({
+      const bookTeammateOn = (sessionId: string) =>
+        prisma.meetingCalendarBooking.update({
+          where: {
+            connectionId_eventId: { connectionId: teammateConnectionId, eventId: "review" },
+          },
+          data: { sessionId },
+        });
+      await runAsSystem("book the moved meeting", async () => {
+        await prisma.meetingSession.create({
           data: {
             id: movedId,
             spaceId,
@@ -336,11 +344,12 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
             provider: "emulator",
             platform: "zoom",
             status: "scheduled",
-            removedBookings: [scheduledId],
+            bookedFor: { [`${teammateConnectionId}:review`]: { with: [] } },
             expiresAt: new Date(now.getTime() + 3_600_000),
           },
-        }),
-      );
+        });
+        await bookTeammateOn(movedId);
+      });
       let muted: Promise<unknown> = Promise.resolve();
       await runAsSystem("sync the moved meeting", () =>
         prisma.$transaction(
@@ -366,9 +375,10 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         prisma.meetingSession.findMany({ where: { id: { in: [scheduledId, movedId] } } }),
       );
       expect(sessions.map(({ speechChoice }) => speechChoice)).toEqual(["muted", "muted"]);
-      await runAsSystem("remove the moved meeting", () =>
-        prisma.meetingSession.delete({ where: { id: movedId } }),
-      );
+      await runAsSystem("remove the moved meeting", async () => {
+        await bookTeammateOn(scheduledId);
+        await prisma.meetingSession.delete({ where: { id: movedId } });
+      });
       await runAsTenant(owner, () => service.control(owner, scheduledId, { speech: "internal" }));
       // One calendar sees the new guest. The other member's copy is still out of date.
       await runAsSystem("add an outside guest", () =>

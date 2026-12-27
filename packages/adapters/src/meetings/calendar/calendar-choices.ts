@@ -1,137 +1,154 @@
 import type { MeetingCalendarEvent } from "@rakazo/adapter-kit";
-import type { Prisma } from "@rakazo/db";
-import { keptMeetingControls } from "../meeting-controls.js";
+import type { MeetingControlChange } from "@rakazo/contracts";
+import { MeetingAudienceSchema } from "@rakazo/contracts";
+import { Prisma } from "@rakazo/db";
+import { z } from "zod";
 import { calendarLink, meetingBookingKey } from "./calendar-rules.js";
 
 /**
- * How a meeting's mute, hidden camera and leave to speak reach its next booking:
+ * How a meeting's mute, hidden camera and leave to speak reach its next booking.
  *
- * 1. An event booked again gets the newest choice made for it. A later choice replaces an earlier
- *    one, also when another member who shared a booking of the event made it.
- * 2. Leave to speak stays with its own event and the owner who gave it.
- * 3. A different event at the same link and time gets only a mute or a hidden camera, and only
- *    while that is the last word there and its meeting has not moved away.
- * 4. A choice is applied once: it never replaces a later one.
+ * Every calendar entry has one record of the last choice made for it, on the session it was last
+ * booked on (`MeetingSession.bookedFor`).
  *
- * Calendars name the same meeting differently, so events of two members that shared a booking may
- * still be two meetings. Away from the link and time where another member spoke last, that word can
- * therefore only silence the bot.
+ * 1. A choice counts for every entry in that call. A mute also counts for the entries that once
+ *    shared a call with one of them, wherever they are booked now.
+ * 2. When an entry is booked, a later last word at the same link and time counts too: a mute from
+ *    any entry, an unmute only from one that once shared a call with it.
+ * 3. Leave to speak stays with its own entry and with the owner who gave it.
+ * 4. Joining a call never makes its bot speak. A muted entry mutes the call it joins.
  *
- * Each session keeps what this needs: `bookedEvents`, `bookedKey` (link and time), and when each
- * choice was made.
+ * Calendars name the same meeting differently, so entries of two members that shared a call may
+ * still be two meetings. Away from its link and time, another member's word can only silence.
  */
-const remembered = {
-  id: true,
-  userId: true,
-  createdAt: true,
-  bookedEvents: true,
-  bookedKey: true,
-  speechChoice: true,
-  speechChosenAt: true,
-  cameraOff: true,
-  cameraChosenAt: true,
-} satisfies Prisma.MeetingSessionSelect;
-type Session = Prisma.MeetingSessionGetPayload<{ select: typeof remembered }>;
-type Word = { session: Session; at: Date };
-type Control = { silent: (session: Session) => boolean; at: (session: Session) => Date | null };
+const WordSchema = z.object({
+  silent: z.boolean(),
+  /** Whom the owner in `by` lets the bot speak to. */
+  audience: MeetingAudienceSchema.optional(),
+  by: z.string(),
+  at: z.number(),
+});
+const RecordSchema = z.object({
+  speech: WordSchema.optional(),
+  camera: WordSchema.optional(),
+  /** Entries of other calendars that once shared a call with this one. */
+  with: z.array(z.string()),
+});
+const SessionSchema = z.object({
+  id: z.string(),
+  activeKey: z.string().nullable(),
+  bookedKey: z.string().nullable(),
+  bookedFor: z.record(z.string(), RecordSchema),
+  open: z.boolean(),
+});
+type Word = z.infer<typeof WordSchema>;
+type Words = { speech?: Word; camera?: Word };
+type Session = z.infer<typeof SessionSchema>;
+type Scope = { spaceId: string; botId: string };
 
-const speech: Control = {
-  silent: ({ speechChoice }) => speechChoice === "muted",
-  at: (session) =>
-    session.speechChosenAt ??
-    (keptMeetingControls(session, session.userId).speechChoice ? session.createdAt : null),
-};
-const camera: Control = {
-  silent: ({ cameraOff }) => Boolean(cameraOff),
-  at: (session) => session.cameraChosenAt ?? (session.cameraOff ? session.createdAt : null),
-};
+const entryId = (connectionId: string, eventId: string) => `${connectionId}:${eventId}`;
+const sameCalendar = (one: string, other: string) =>
+  one.split(":", 1)[0] === other.split(":", 1)[0];
 
-const bookedEvent = (connectionId: string, eventId: string) => `${connectionId}:${eventId}`;
+const silentOnly = ({ speech, camera }: Words): Words => ({
+  ...(speech?.silent && { speech }),
+  ...(camera?.silent && { camera }),
+});
 
-const newestFirst = (a: Word, b: Word) =>
-  b.at.getTime() - a.at.getTime() || b.session.createdAt.getTime() - a.session.createdAt.getTime();
-
-function lastWord(sessions: Session[], { at }: Control): Word | undefined {
-  return sessions
-    .flatMap((session) => {
-      const chosenAt = at(session);
-      return chosenAt ? [{ session, at: chosenAt }] : [];
-    })
-    .sort(newestFirst)[0];
+async function lockSessions(
+  tx: Prisma.TransactionClient,
+  { spaceId, botId }: Scope,
+  which: Prisma.Sql,
+) {
+  const rows = await tx.$queryRaw<unknown[]>`
+    SELECT id, "activeKey", "bookedKey", "bookedFor", "closedAt" IS NULL AS open
+    FROM meeting_sessions
+    WHERE "spaceId" = ${spaceId} AND "botId" = ${botId} AND (${which})
+    ORDER BY id FOR UPDATE
+  `;
+  return z.array(SessionSchema).parse(rows);
 }
 
-type Sources = {
-  key: string;
-  /** Sessions that booked this event, with choices that count as its own. */
-  own: Session[];
-  /** Sessions of the other members' events that once shared one with it. */
-  shared: Session[];
-  /** Sessions at the same link and time whose meeting is still there. */
-  slot: Session[];
-};
+const recordsOf = (entries: string[]) => Prisma.sql`"bookedFor" ?| ${entries}::text[]`;
 
-function settle(control: Control, { key, own, shared, slot }: Sources) {
-  const mine = lastWord(own, control);
-  const later = [lastWord(shared, control), lastWord(slot, control)]
-    .filter((word): word is Word => Boolean(word && (!mine || newestFirst(word, mine) < 0)))
-    .sort(newestFirst);
-  const silenced = later.find(({ session }) => control.silent(session));
-  if (silenced) return { silent: true, at: silenced.at };
-  if (!mine) return;
-  const undone = later.find(
-    ({ session }) => session.bookedKey === key && shared.some(({ id }) => id === session.id),
-  );
-  return {
-    silent: control.silent(mine.session) && !undone,
-    at: (undone ?? mine).at,
-    from: mine.session,
+function save(tx: Prisma.TransactionClient, session: Session, silenced: Words = {}) {
+  return tx.meetingSession.update({
+    where: { id: session.id },
+    data: {
+      bookedKey: session.activeKey ?? session.bookedKey,
+      bookedFor: session.bookedFor,
+      ...(silenced.speech && { speechChoice: "muted" }),
+      ...(silenced.camera && { cameraOff: true }),
+    },
+  });
+}
+
+/** The entries in a session's call. One booked by the previous release gets its record here. */
+async function entriesIn(tx: Prisma.TransactionClient, session: Session) {
+  const bookings = await tx.meetingCalendarBooking.findMany({
+    where: { sessionId: session.id },
+    select: { connectionId: true, eventId: true },
+  });
+  const entries = bookings.map(({ connectionId, eventId }) => entryId(connectionId, eventId));
+  for (const entry of entries) link(session, entry, entries);
+  return entries;
+}
+
+function link(session: Session, entry: string, others: string[]) {
+  const record = session.bookedFor[entry];
+  const shared = others.filter((other) => !sameCalendar(entry, other));
+  session.bookedFor[entry] = {
+    ...record,
+    with: [...new Set([...(record?.with ?? []), ...shared])],
   };
 }
 
-/** Records an event of a session that an earlier release may have booked. */
-export async function rememberBooking(
-  db: Prisma.TransactionClient,
-  connectionId: string,
-  { sessionId, eventId }: { sessionId: string; eventId: string },
-) {
-  const booked = bookedEvent(connectionId, eventId);
-  await db.$executeRaw`
-    UPDATE meeting_sessions
-    SET "bookedEvents" = array_append("bookedEvents", ${booked}),
-        "bookedKey" = COALESCE("activeKey", "bookedKey")
-    WHERE id = ${sessionId} AND NOT ${booked} = ANY("bookedEvents")
-  `;
+function tell(session: Session, entries: string[], words: Words) {
+  for (const entry of entries) {
+    const record = session.bookedFor[entry];
+    if (record) Object.assign(record, words);
+  }
 }
 
-/** Sessions at this link and time, without those whose events are all known to be elsewhere now. */
-async function stillThere(
+/** Records what a session's owner chose, and passes a mute on to where its meeting is now. */
+export async function recordChoice(
   tx: Prisma.TransactionClient,
-  connectionId: string,
-  key: string,
-  sessions: Session[],
-  listed: { id: string; key: string | undefined }[],
+  { spaceId, userId }: { spaceId: string; userId: string },
+  id: string,
+  { speech, cameraOff }: MeetingControlChange,
 ) {
-  const events = sessions.flatMap(({ bookedEvents }) => bookedEvents);
-  if (!events.length) return [];
-  const bookings = await tx.meetingSession.findMany({
-    where: { bookedEvents: { hasSome: events } },
-    orderBy: { createdAt: "asc" },
-    select: { bookedEvents: true, bookedKey: true },
+  const { botId } = await tx.meetingSession.findUniqueOrThrow({
+    where: { id },
+    select: { botId: true },
   });
-  const place = new Map(
-    bookings.flatMap(({ bookedEvents, bookedKey }) =>
-      bookedEvents.map((event) => [event, bookedKey] as const),
-    ),
-  );
-  for (const event of listed)
-    if (event.key) place.set(bookedEvent(connectionId, event.id), event.key);
-  return sessions.filter(({ bookedEvents }) =>
-    bookedEvents.some((event) => place.get(event) === key),
-  );
+  const scope = { spaceId, botId };
+  const [session] = await lockSessions(tx, scope, Prisma.sql`id = ${id}`);
+  const booked = session ? await entriesIn(tx, session) : [];
+  // A pasted link has no calendar entry and is never booked again.
+  if (!session || !booked.length) return;
+  const said = { by: userId, at: Date.now() };
+  const audience = speech === "muted" ? undefined : speech;
+  const words: Words = {
+    ...(speech && { speech: { ...said, silent: !audience, audience } }),
+    ...(cameraOff !== undefined && { camera: { ...said, silent: cameraOff } }),
+  };
+  const silent = silentOnly(words);
+  const sharers = booked.flatMap((entry) => session.bookedFor[entry]?.with ?? []);
+  tell(session, sharers, silent);
+  tell(session, booked, words);
+  await save(tx, session);
+  if (!Object.keys(silent).length || !sharers.length) return;
+  for (const other of await lockSessions(tx, scope, recordsOf(sharers))) {
+    if (other.id === id) continue;
+    const there = await entriesIn(tx, other);
+    const live = other.open && there.some((entry) => sharers.includes(entry));
+    tell(other, live ? [...there, ...sharers] : sharers, silent);
+    await save(tx, other, live ? silent : {});
+  }
 }
 
 /**
- * Records that an event is booked on the `existing` session and applies the choices it brings along,
+ * Moves an entry's record to the `existing` session it joins and silences that call if it has to,
  * or returns both for a session that is still to be created.
  */
 export async function carryChoices(
@@ -145,98 +162,65 @@ export async function carryChoices(
   }: { botId: string; eventId: string; key: string; events?: readonly MeetingCalendarEvent[] },
   existing?: { id: string },
 ) {
-  const booked = bookedEvent(connection.id, eventId);
-  const scope = { spaceId: connection.spaceId, botId };
-  const bookings = await tx.meetingSession.findMany({
-    where: { ...scope, bookedEvents: { has: booked } },
-    select: { bookedEvents: true },
-  });
-  // Two events of one calendar are certainly two meetings.
-  const partners = bookings
-    .flatMap(({ bookedEvents }) => bookedEvents)
-    .filter((event) => !event.startsWith(bookedEvent(connection.id, "")));
-  const related = [booked, ...partners];
-  const where = {
-    ...scope,
-    OR: [{ bookedEvents: { hasSome: related } }, { bookedKey: key }],
+  const { spaceId, userId } = connection;
+  const entry = entryId(connection.id, eventId);
+  const sessions = await lockSessions(
+    tx,
+    { spaceId, botId },
+    Prisma.sql`${recordsOf([entry])} OR "bookedKey" = ${key} OR id = ${existing?.id ?? null}`,
+  );
+  const last = sessions.find(({ bookedFor }) => bookedFor[entry]);
+  const own = last?.bookedFor[entry];
+  const call = sessions.find(({ id }) => id === existing?.id);
+  const booked = call ? await entriesIn(tx, call) : [];
+  // One of this calendar's events can be listed at another time by now without being booked there.
+  const moved = events
+    .filter((event) => {
+      const link = calendarLink(event);
+      return link && meetingBookingKey(spaceId, botId, link.key, event.startsAt) !== key;
+    })
+    .map((event) => entryId(connection.id, event.id));
+  const here = call
+    ? booked.map((other) => [other, call.bookedFor[other]] as const)
+    : sessions
+        .filter(({ bookedKey }) => bookedKey === key)
+        .flatMap(({ bookedFor }) => Object.entries(bookedFor))
+        .filter(([other]) => !moved.includes(other));
+  const settle = (control: keyof Words): Word | undefined => {
+    const mine = own?.[control];
+    const [latest] = here
+      .flatMap(([other, record]) => {
+        const word = other === entry ? undefined : record?.[control];
+        return word ? [{ word, shared: Boolean(own?.with.includes(other)) }] : [];
+      })
+      .sort((a, b) => b.word.at - a.word.at || Number(b.shared) - Number(a.shared));
+    if (!latest) return mine;
+    const { word, shared } = latest;
+    if (word.silent && call) return word;
+    if (mine && mine.at >= word.at) return mine;
+    if (word.silent) return word;
+    return mine?.silent && shared ? { silent: false, by: word.by, at: word.at } : mine;
   };
-  const found = await tx.meetingSession.findMany({ where, select: { id: true } });
-  // A change made meanwhile either commits first or finds this booking and passes itself on.
-  await tx.$queryRaw`
-    SELECT id FROM meeting_sessions
-    WHERE id = ANY(${[...found.map(({ id }) => id), ...(existing ? [existing.id] : [])]})
-    ORDER BY id FOR UPDATE
-  `;
-  const sessions = await tx.meetingSession.findMany({ where, select: remembered });
-  const others = sessions.filter(({ id }) => id !== existing?.id);
-  const [latest, ...earlier] = others
-    .filter(({ bookedEvents }) => bookedEvents.includes(booked))
-    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-  // Once this event has left a session, another member's later choice there is not its own.
-  const own = latest
-    ? [latest, ...earlier.filter(({ userId }) => userId === connection.userId)]
-    : [];
-  const listed = events.map((event) => {
-    const link = calendarLink(event);
-    return {
-      id: event.id,
-      key: link
-        ? meetingBookingKey(connection.spaceId, botId, link.key, event.startsAt)
-        : undefined,
-    };
-  });
-  const sources: Sources = {
-    key,
-    own,
-    shared: others.filter(
-      (session) =>
-        !own.includes(session) && session.bookedEvents.some((event) => partners.includes(event)),
-    ),
-    slot: existing
-      ? []
-      : await stillThere(
-          tx,
-          connection.id,
-          key,
-          others.filter(({ bookedKey }) => bookedKey === key),
-          listed,
-        ),
-  };
-  const spoken = settle(speech, sources);
-  const shown = settle(camera, sources);
-  if (!existing) {
-    const kept = spoken?.from && keptMeetingControls(spoken.from, connection.userId).speechChoice;
-    return {
-      bookedEvents: [booked],
-      bookedKey: key,
-      speechChoice: spoken?.silent ? "muted" : kept === "muted" ? null : kept,
-      speechChosenAt: spoken?.at,
-      cameraOff: Boolean(shown?.silent),
-      cameraChosenAt: shown?.at,
-    };
+  const words: Words = { speech: settle("speech"), camera: settle("camera") };
+  const others = Object.keys(call?.bookedFor ?? {});
+  if (last && last !== call) {
+    delete last.bookedFor[entry];
+    await save(tx, last);
   }
-
-  // Joining a call never makes its bot speak. A mute is new to a call without this meeting, and
-  // otherwise counts only when it is later than the last choice there.
-  const current = await tx.meetingSession.findUniqueOrThrow({
-    where: { id: existing.id },
-    select: remembered,
-  });
-  const known = current.bookedEvents.some((event) => related.includes(event));
-  const silences = (control: Control, word: ReturnType<typeof settle>) => {
-    const last = control.at(current);
-    if (!word?.silent || (known && last && last >= word.at)) return;
-    return last && last > word.at ? last : word.at;
+  if (call) {
+    call.bookedFor[entry] = { ...words, with: own?.with ?? [] };
+    link(call, entry, others);
+    for (const other of others) link(call, other, [entry]);
+    const silent = silentOnly(words);
+    tell(call, booked, silent);
+    await save(tx, call, silent);
+    return;
+  }
+  const { speech, camera } = words;
+  return {
+    bookedKey: key,
+    bookedFor: { [entry]: { ...words, with: own?.with ?? [] } },
+    speechChoice: speech?.silent ? "muted" : speech?.by === userId ? speech.audience : null,
+    cameraOff: Boolean(camera?.silent),
   };
-  const mutedAt = silences(speech, spoken);
-  const hiddenAt = silences(camera, shown);
-  await tx.meetingSession.update({
-    where: { id: existing.id },
-    data: {
-      ...(mutedAt && { speechChoice: "muted", speechChosenAt: mutedAt }),
-      ...(hiddenAt && { cameraOff: true, cameraChosenAt: hiddenAt }),
-      bookedKey: key,
-      ...(!current.bookedEvents.includes(booked) && { bookedEvents: { push: booked } }),
-    },
-  });
 }

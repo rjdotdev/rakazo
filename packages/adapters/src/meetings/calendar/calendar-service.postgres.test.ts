@@ -4,6 +4,7 @@ import type {
   MeetingCalendarProvider,
   MeetingJoinRequest,
 } from "@rakazo/adapter-kit";
+import type { MeetingControlChange } from "@rakazo/contracts";
 import { meetingCalendarActions } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import {
@@ -61,12 +62,8 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
     const provider = new MeetingEmulator();
     const leave = vi.spyOn(provider, "leave");
     const left = () => leave.mock.calls.map(([id]) => id);
-    const meetings = new MeetingService({
-      prisma,
-      jobs,
-      provider,
-      events: createThreadEvents(prisma),
-    });
+    const deps = { prisma, events: createThreadEvents(prisma) };
+    const meetings = new MeetingService({ ...deps, jobs, provider });
     const service = new MeetingCalendarService({
       meetings,
       prisma,
@@ -214,16 +211,12 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
           }),
         );
       const muted = await booked();
+      const silence = { speech: "muted", cameraOff: true } as const;
       // The owner mutes the bot while the provider is failing to cancel its old time.
       const unschedule = vi
         .spyOn(emulator.provider, "unschedule")
         .mockImplementationOnce(async () => {
-          await runAsTenant(second, () =>
-            prisma.meetingSession.update({
-              where: { id: muted.id },
-              data: { speechChoice: "muted", cameraOff: true },
-            }),
-          );
+          await runAsTenant(second, () => changeMeetingControls(deps, second, muted.id, silence));
           throw new Error("unschedule unavailable");
         });
       emulator.revision(secondReview.id, {
@@ -336,12 +329,9 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       );
       await runAsTenant(first, () => service.setAutoJoin(first, botId, true));
       // Both calendars lose the shared bot, and the first one removed books it again.
-      await runAsSystem("mute the shared bot", () =>
-        prisma.meetingSession.updateMany({
-          where: { spaceId, externalId: emulator.scheduled(firstReview.id), closedAt: null },
-          data: { speechChoice: "muted", cameraOff: true },
-        }),
-      );
+      const waitingBot = await booked();
+      expect(emulator.scheduled(firstReview.id)).toBe(waitingBot.externalId);
+      await runAsTenant(second, () => changeMeetingControls(deps, second, waitingBot.id, silence));
       for (const days of [21, 0]) {
         const at = (time: number) => new Date(time + days * 24 * 60 * 60_000).toISOString();
         for (const { id, startsAt, endsAt } of [firstReview, secondReview])
@@ -1179,6 +1169,13 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
         }),
       );
     const silenced = { speechChoice: "muted", cameraOff: true };
+    const silence = { speech: "muted", cameraOff: true } as const;
+    const events = createThreadEvents(prisma);
+    const choose = async (eventId: string, change: MeetingControlChange) => {
+      const { id, userId } = await booked(eventId);
+      const owner = { spaceId, userId };
+      await runAsTenant(owner, () => changeMeetingControls({ prisma, events }, owner, id, change));
+    };
     try {
       await runAsSystem("seed kept choices fixture", async () => {
         await prisma.organization.create({
@@ -1203,10 +1200,7 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       const one = await connect(first);
       let two = await connect(second);
       await select(second, two.review.id, "once");
-      const original = await booked(two.review.id);
-      await runAsTenant(second, () =>
-        prisma.meetingSession.update({ where: { id: original.id }, data: silenced }),
-      );
+      await choose(two.review.id, silence);
 
       // Someone who never booked this meeting is the first to book its new time.
       move(20, one.review, two.review);
@@ -1216,23 +1210,17 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       expect(await booked(one.review.id)).toMatchObject({ userId: firstId, ...silenced });
 
       // The owner's answer moves along, and a later sync does not bring older choices back.
-      const choose = async (data: { speechChoice: string | null; cameraOff: boolean }) => {
-        const { id } = await booked(one.review.id);
-        await runAsSystem("make a choice", () =>
-          prisma.meetingSession.update({ where: { id }, data }),
-        );
-      };
-      await choose({ speechChoice: "external", cameraOff: true });
+      await choose(one.review.id, { speech: "external", cameraOff: true });
       move(40, one.review, two.review);
       await service.sync(one.id);
       expect(await booked(one.review.id)).toMatchObject({
         speechChoice: "external",
         cameraOff: true,
       });
-      await choose({ speechChoice: null, cameraOff: false });
+      await choose(one.review.id, { speech: "internal", cameraOff: false });
       await service.sync(two.id);
       expect(emulator.scheduled(two.review.id)).toBe(emulator.scheduled(one.review.id));
-      const current = { userId: firstId, speechChoice: null, cameraOff: false };
+      const current = { userId: firstId, speechChoice: "internal", cameraOff: false };
       expect(await booked(one.review.id)).toMatchObject(current);
 
       // Sending the owner's booking again does not hand the meeting to the other member.
@@ -1250,22 +1238,18 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       await service.sync(two.id);
       const { id: next } = await booked(two.review.id);
       expect(next).not.toBe(old);
-      const events = createThreadEvents(prisma);
       await runAsTenant(first, () =>
-        changeMeetingControls({ prisma, events }, first, old, { speech: "muted", cameraOff: true }),
+        changeMeetingControls({ prisma, events }, first, old, silence),
       );
       expect(await booked(two.review.id)).toMatchObject({ userId: secondId, ...silenced });
-      const unmuted = { speech: "internal", cameraOff: false } as const;
-      await runAsTenant(second, () =>
-        changeMeetingControls({ prisma, events }, second, next, unmuted),
-      );
+      await choose(two.review.id, { speech: "internal", cameraOff: false });
       await service.sync(one.id);
       expect(await booked(one.review.id)).toMatchObject({
         id: next,
         speechChoice: "internal",
         cameraOff: false,
       });
-      await choose(silenced);
+      await choose(one.review.id, silence);
 
       // Both lose the bot, one books it again and skips it before the other calendar syncs.
       for (const minutes of [21 * 24 * 60, 0]) {
@@ -1336,26 +1320,18 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       expect(await booked(two.review.id)).toMatchObject(silenced);
 
       // An answer about one bot does not let another one speak.
-      const answered = await booked(two.review.id);
-      await runAsSystem("answer for one bot", () =>
-        prisma.meetingSession.update({
-          where: { id: answered.id },
-          data: { speechChoice: "external" },
-        }),
-      );
+      await choose(two.review.id, { speech: "external" });
       await runAsTenant(second, () =>
         withVoice.updateSelection(second, otherBotId, two.review.id, "once"),
       );
       expect(await booked(two.review.id)).toMatchObject({ botId: otherBotId, speechChoice: null });
 
       // Nor does it cover another event in the same room at the same time. A mute does.
-      for (const speechChoice of ["external", "muted"]) {
+      for (const speech of ["external", "muted"] as const) {
         const [from, to] =
-          speechChoice === "external" ? [two.review, two.later] : [two.later, two.review];
-        const { id, scheduledFor } = await booked(from.id);
-        await runAsSystem("choose for one event", () =>
-          prisma.meetingSession.update({ where: { id }, data: { speechChoice } }),
-        );
+          speech === "external" ? [two.review, two.later] : [two.later, two.review];
+        const { scheduledFor } = await booked(from.id);
+        await choose(from.id, { speech });
         await runAsTenant(second, () =>
           withVoice.updateSelection(second, otherBotId, from.id, "skip"),
         );
@@ -1366,14 +1342,17 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
         await runAsTenant(second, () =>
           withVoice.updateSelection(second, otherBotId, to.id, "once"),
         );
-        expect((await booked(to.id)).speechChoice).toBe(speechChoice === "muted" ? "muted" : null);
+        expect((await booked(to.id)).speechChoice).toBe(speech === "muted" ? "muted" : null);
       }
 
       // An event that is skipped keeps its own choice while another one takes its room and time.
-      const setChoice = async (eventId: string, speechChoice: string | null) => {
+      const forgetChoices = async (eventId: string) => {
         const { id } = await booked(eventId);
-        await runAsSystem("set the choice of one event", () =>
-          prisma.meetingSession.update({ where: { id }, data: { speechChoice } }),
+        await runAsSystem("forget the choices of one event", () =>
+          prisma.meetingSession.update({
+            where: { id },
+            data: { speechChoice: null, bookedFor: {} },
+          }),
         );
       };
       const reselect = (eventId: string, action: "once" | "skip") =>
@@ -1389,12 +1368,12 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
         [null, "external"],
         ["external", "muted"],
       ] as const) {
-        await setChoice(skipped, own);
+        await (own ? choose(skipped, { speech: own }) : forgetChoices(skipped));
         const start = (await booked(skipped)).scheduledFor!;
         await reselect(skipped, "skip");
         startAt(taker, start);
         await reselect(taker, "once");
-        await setChoice(taker, other);
+        await choose(taker, { speech: other });
         startAt(skipped, new Date(start.getTime() + 45 * 60_000));
         await reselect(skipped, "once");
         expect([own, (await booked(skipped)).speechChoice]).toEqual([own, own]);

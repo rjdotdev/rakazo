@@ -31,13 +31,12 @@ import {
   displaceAutomaticBooking,
   dropFinishedBookings,
   lockConnectedCalendar,
-  priorBookedSession,
   reconcileBookingOwner,
   reconcileStartedBooking,
   removeCalendarBooking,
   syncScheduledTranscriptSharing,
 } from "./calendar-bookings.js";
-import { carryChoices, rememberBooking } from "./calendar-choices.js";
+import { carryChoices } from "./calendar-choices.js";
 import { scheduleBooking } from "./calendar-release.js";
 import type { CalendarReservation } from "./calendar-rules.js";
 import {
@@ -420,10 +419,8 @@ export class MeetingCalendarService {
             await prisma.$transaction(async (tx) => {
               await assertLeaseHeld(tx, lease);
               await tx.meetingCalendarConnection.deleteMany({ where: { id: connectionId } });
-              for (const booking of connection.bookings) {
-                await rememberBooking(tx, connectionId, booking);
+              for (const booking of connection.bookings)
                 await reconcileBookingOwner(tx, booking.sessionId, this.now());
-              }
             });
             await this.options.publish(connection);
             return;
@@ -495,7 +492,10 @@ export class MeetingCalendarService {
               const reservation: CalendarReservation = { audience, configDigest, expiresAt, key };
               let addsVoice = false;
               if (previous) {
-                const prior = await priorBookedSession(prisma, previous.sessionId, connection);
+                const prior = await prisma.meetingSession.findFirst({
+                  where: { id: previous.sessionId },
+                  select: { botId: true, activeKey: true, closedAt: true, status: true },
+                });
                 // Only cancellation of this bot's own session overrides its selection.
                 if (prior?.botId === bot.id && (prior.closedAt || prior.status === "leaving")) {
                   await this.skipIfSelected(
@@ -522,8 +522,6 @@ export class MeetingCalendarService {
                     );
                   continue;
                 }
-                // Removing the old time can hand its session to another booker, who has not answered.
-                reservation.leaveToSpeak = prior?.botId === bot.id ? prior.leaveToSpeak : null;
                 if (prior?.activeKey !== key && !(await remove(previous))) continue;
                 // The provider already has this bot, so its booking stands until the new page is in.
                 addsVoice = sent === "lacks voice";
@@ -800,7 +798,7 @@ export class MeetingCalendarService {
     event: MeetingCalendarEvent,
     botId: string,
     platform: MeetingJoinRequest["platform"],
-    { audience, leaveToSpeak, configDigest, expiresAt, key, linkedSessionId }: CalendarReservation,
+    { audience, configDigest, expiresAt, key, linkedSessionId }: CalendarReservation,
     lease: HeldLease,
     candidates?: AdmissionCandidates,
   ) {
@@ -860,7 +858,6 @@ export class MeetingCalendarService {
                 expiresAt,
                 scheduledFor: startsAt,
                 ...kept,
-                speechChoice: kept?.speechChoice ?? leaveToSpeak,
                 // If a scheduling response is lost, expiry may reconcile by metadata.
                 requestedAt: provider.schedulesPerSession ? null : this.now(),
               },

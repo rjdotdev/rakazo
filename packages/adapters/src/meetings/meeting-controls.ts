@@ -3,6 +3,7 @@ import { MeetingAudienceSchema } from "@rakazo/contracts";
 import { meetingSpeech } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { runAsSystem, runAsSystemInTransaction, withTransactionRetry } from "@rakazo/db";
+import { recordChoice } from "./calendar/calendar-choices.js";
 
 type Owner = Pick<Actor, "spaceId" | "userId">;
 
@@ -72,14 +73,6 @@ export async function changeMeetingControls(
   id: string,
   change: MeetingControlChange,
 ) {
-  const chosenAt = new Date();
-  const data = {
-    ...(change.speech && { speechChoice: change.speech, speechChosenAt: chosenAt }),
-    ...(change.cameraOff !== undefined && {
-      cameraOff: change.cameraOff,
-      cameraChosenAt: chosenAt,
-    }),
-  };
   // A calendar sync may lock both bookings in the other order.
   const changed = await withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
@@ -92,30 +85,12 @@ export async function changeMeetingControls(
             OR: [{ cameraOff: { not: null } }, { status: "scheduled" }],
           }),
         },
-        data,
+        data: { speechChoice: change.speech, cameraOff: change.cameraOff },
       });
-      // Another calendar may have booked the moved meeting already. There this can only silence.
-      const silenced = {
-        ...(change.speech === "muted" && { speechChoice: "muted", speechChosenAt: chosenAt }),
-        ...(change.cameraOff && { cameraOff: true, cameraChosenAt: chosenAt }),
-      };
-      if (count && Object.keys(silenced).length)
-        await runAsSystemInTransaction(tx, "pass a mute on to the moved meeting", async () => {
-          const { botId, bookedEvents, createdAt } = await tx.meetingSession.findUniqueOrThrow({
-            where: { id },
-            select: { botId: true, bookedEvents: true, createdAt: true },
-          });
-          await tx.meetingSession.updateMany({
-            where: {
-              spaceId: owner.spaceId,
-              botId,
-              closedAt: null,
-              createdAt: { gt: createdAt },
-              bookedEvents: { hasSome: bookedEvents },
-            },
-            data: silenced,
-          });
-        });
+      if (count)
+        await runAsSystemInTransaction(tx, "keep a choice for the meeting's next booking", () =>
+          recordChoice(tx, owner, id, change),
+        );
       return count > 0;
     }),
   );
@@ -124,7 +99,7 @@ export async function changeMeetingControls(
   return true;
 }
 
-/** The choices a meeting keeps when its bot is booked again or handed to another owner. */
+/** The choices a meeting keeps when it is handed to another owner. */
 export function keptMeetingControls(
   session: { userId: string; speechChoice: string | null; cameraOff: boolean | null },
   userId: string,

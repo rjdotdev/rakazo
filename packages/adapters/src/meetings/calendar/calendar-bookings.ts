@@ -4,7 +4,6 @@ import { assertLeaseHeld } from "@rakazo/db";
 import { keptMeetingControls } from "../meeting-controls.js";
 import type { MeetingService } from "../meeting-service.js";
 import { meetingUtcDayStart } from "../meeting-service.js";
-import { rememberBooking } from "./calendar-choices.js";
 import { releaseSessionBooking } from "./calendar-release.js";
 import type { CalendarReservation, CalendarRule } from "./calendar-rules.js";
 import {
@@ -130,28 +129,6 @@ export async function dropFinishedBookings(
       },
     });
   });
-}
-
-export async function priorBookedSession(
-  db: PrismaClient,
-  id: string,
-  { userId }: { userId: string },
-) {
-  const session = await db.meetingSession.findFirst({
-    where: { id },
-    select: {
-      userId: true,
-      speechChoice: true,
-      cameraOff: true,
-      botId: true,
-      activeKey: true,
-      closedAt: true,
-      status: true,
-    },
-  });
-  if (!session) return null;
-  const { speechChoice } = keptMeetingControls(session, userId);
-  return { ...session, leaveToSpeak: speechChoice === "muted" ? null : speechChoice };
 }
 
 export async function reconcileBookingOwner(
@@ -284,8 +261,6 @@ export async function removeCalendarBooking(
   booking: Booking,
   lease: HeldLease,
 ) {
-  // Recorded first, so the next booking finds the owner's choices even if this removal fails.
-  await rememberBooking(prisma, connectionId, booking);
   if (provider.schedulesPerSession) {
     await releaseSessionBooking(prisma, provider, connectionId, booking, lease, async () => {
       await prisma.$transaction(async (tx) => {

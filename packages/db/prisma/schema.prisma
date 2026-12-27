@@ -4076,11 +4076,9 @@ model MeetingSession {
   speechChoice String?
   /// Null while the page in the call may come from a release that could not hide its tile.
   cameraOff    Boolean?
-  /// When the owners last chose, so that the next booking gets the newest choice.
-  speechChosenAt DateTime?
-  cameraChosenAt DateTime?
-  /// Every calendar event (connection:event) this session was booked for, and its last activeKey.
-  bookedEvents String[] @default([])
+  /// The last choices for each calendar entry (connection:event) that was last booked here, for its
+  /// next booking (calendar-choices.ts), and the last activeKey.
+  bookedFor    Json      @default("{}")
   bookedKey    String?
   error        String?
   requestedAt  DateTime?

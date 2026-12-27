@@ -14,109 +14,96 @@ type Member = "A" | "B";
 type Meeting = "P" | "Q";
 /** One meeting in one member's calendar. */
 type Copy = `${Member}${Meeting}`;
-type Step = `${"book" | "skip" | "mute" | "allow"} ${Copy}` | `move ${Meeting}` | `sync ${Member}`;
-type State = "muted" | "allowed" | "unanswered";
-type Word = { state: State; by: Member; at: number; slot: number };
-type Call = { id: string; slot: number; owner: Member; word?: Word; ever: Set<Copy> };
+type Step =
+  | `${"book" | "skip" | "mute" | "allow" | "hide" | "show"} ${Copy}`
+  | `move ${Meeting}`
+  | `sync ${Member}`;
+/** What was last said for one calendar entry: silence, or leave from one member. */
+type Word = { silent: boolean; by: Member; at: number };
+type Call = { id: string; slot: number; owner: Member; silent: boolean; allowed: boolean };
 
 const COPIES: Copy[] = ["AP", "AQ", "BP", "BQ"];
 /** Every order of this many steps is walked. The longer ones that once failed are written out. */
 const STEPS = 4;
 /** Spaces that walk them side by side, to keep this fast. */
-const SPACES = 6;
+const SPACES = 10;
 
-/** The rules in calendar-choices.ts, told by what each calendar entry remembers. */
+/** The rules in calendar-choices.ts for the voice or the camera, told by calendar entry. */
 class Rules {
   readonly calls = new Map<string, Call>();
   readonly on = new Map<Copy, Call>();
-  private readonly memory = new Map<Copy, Word>();
-  private readonly latest = new Map<Copy, Call>();
-  private readonly friends = new Map<Copy, Set<Copy>>();
+  private readonly said = new Map<Copy, Word>();
+  private readonly last = new Map<Copy, Call>();
+  private readonly met = new Set<string>();
   private clock = 0;
 
-  choose(copy: Copy, state: State) {
+  choose(copy: Copy, silent: boolean) {
     const call = this.on.get(copy)!;
-    call.word = { state, by: call.owner, at: ++this.clock, slot: call.slot };
-    this.remember(call);
-    // Entries that already follow the meeting to a later call take a mute along.
-    if (state === "muted")
-      for (const later of [...this.calls.values()].slice(
-        [...this.calls.values()].indexOf(call) + 1,
-      ))
-        if (
-          [...this.on.values()].includes(later) &&
-          [...later.ever].some((c) => call.ever.has(c))
-        ) {
-          later.word = { ...call.word, slot: later.slot };
-          this.remember(later);
-        }
+    const word = { silent, by: call.owner, at: ++this.clock };
+    Object.assign(call, { silent, allowed: !silent });
+    const inCall = this.in(call);
+    for (const each of inCall) this.said.set(each, word);
+    if (!silent) return;
+    for (const other of COPIES.filter((c) => inCall.some((each) => this.haveMet(each, c)))) {
+      this.said.set(other, word);
+      const elsewhere = this.on.get(other);
+      if (elsewhere) this.silence(elsewhere, word);
+    }
   }
 
   /** `now` says where each meeting is, which a calendar knows only about its own entries. */
   book(copy: Copy, id: string, slot: number, now: Record<Meeting, number>) {
-    const own = this.memory.get(copy);
-    const friends = this.friends.get(copy) ?? new Set<Copy>();
-    const friend = newest([...friends].map((other) => this.memory.get(other)));
-    let word = own;
-    if (friend && isLater(friend, own)) {
-      if (friend.state === "muted") word = friend;
-      else if (own?.state === "muted" && friend.slot === slot)
-        word = { ...friend, state: "unanswered" };
-    }
-    let call = this.calls.get(id);
-    if (!call) {
-      call = { id, slot, owner: copy[0] as Member, ever: new Set() };
-      const placeOf = (other: Copy) =>
-        other[0] === copy[0] ? now[other[1] as Meeting] : this.latest.get(other)?.slot;
-      const here = newest(
-        [...this.calls.values()]
-          .filter((past) => past.slot === slot && [...past.ever].some((c) => placeOf(c) === slot))
-          .map((past) => past.word),
-      );
-      if (here?.state === "muted" && isLater(here, word)) word = here;
-      call.word = word && { ...word, slot };
-      if (call.word?.state === "allowed" && call.word.by !== call.owner)
-        call.word.state = "unanswered";
-    } else {
-      const known = [...call.ever].some((other) => other === copy || friends.has(other));
-      if (word?.state === "muted" && (!known || isLater(word, call.word)))
-        call.word = { ...word, slot, at: Math.max(word.at, call.word?.at ?? 0) };
-    }
+    const mine = this.said.get(copy);
+    const joined = this.calls.get(id);
+    const here = joined
+      ? this.in(joined)
+      : COPIES.filter(
+          (other) =>
+            other !== copy &&
+            this.last.get(other)?.slot === slot &&
+            (other[0] !== copy[0] || now[other[1] as Meeting] === slot),
+        );
+    const words = here.flatMap((other) => this.said.get(other) ?? []);
+    const at = Math.max(...words.map((word) => word.at));
+    const latest = words.find((word) => word.at === at);
+    const later = latest && (!mine || latest.at > mine.at);
+    const undone = here.some(
+      (other) => this.haveMet(copy, other) && this.said.get(other)?.at === at,
+    );
+    let word = mine;
+    if (latest?.silent && (joined || later)) word = latest;
+    else if (mine?.silent && later && undone) word = { ...latest, silent: false };
+
+    const owner = copy[0] as Member;
+    const call = joined ?? {
+      id,
+      slot,
+      owner,
+      silent: Boolean(word?.silent),
+      allowed: Boolean(word && !word.silent && word.by === owner),
+    };
     this.calls.set(id, call);
-    call.ever.add(copy);
     this.on.set(copy, call);
-    const latest = this.latest.get(copy);
-    const order = [...this.calls.keys()];
-    if (!latest || order.indexOf(latest.id) < order.indexOf(id)) this.latest.set(copy, call);
-    for (const other of call.ever)
-      if (other[0] !== copy[0]) {
-        this.friends.set(copy, new Set([...(this.friends.get(copy) ?? []), other]));
-        this.friends.set(other, new Set([...(this.friends.get(other) ?? []), copy]));
-      }
-    this.remember(call);
+    if (word) this.said.set(copy, word);
+    if (word?.silent) this.silence(call, word);
+    this.last.set(copy, call);
+    for (const other of COPIES)
+      if (joined && other[0] !== copy[0] && this.last.get(other) === call)
+        this.met.add([copy, other].sort().join());
   }
 
   /** Another member who takes over a call has not allowed anything yet. */
   handOver(call: Call, owner: Member) {
-    if (call.owner === owner) return;
-    call.owner = owner;
-    if (call.word?.state === "allowed") call.word = { ...call.word, state: "unanswered" };
-    this.remember(call);
+    if (call.owner !== owner) Object.assign(call, { owner, allowed: false });
   }
 
-  private remember(call: Call) {
-    const { word } = call;
-    if (!word) return;
-    for (const copy of call.ever)
-      if (this.on.get(copy) === call || this.latest.get(copy) === call || copy[0] === call.owner)
-        if (!isLater(this.memory.get(copy), word)) this.memory.set(copy, word);
+  private in = (call: Call) => COPIES.filter((copy) => this.on.get(copy) === call);
+  private haveMet = (one: Copy, other: Copy) => this.met.has([one, other].sort().join());
+  private silence(call: Call, word: Word) {
+    Object.assign(call, { silent: true, allowed: false });
+    for (const copy of this.in(call)) this.said.set(copy, word);
   }
 }
-
-const isLater = (word: Word | undefined, than: Word | undefined) =>
-  Boolean(word && (!than || word.at > than.at));
-const newest = (words: (Word | undefined)[]) =>
-  words.reduce((best, word) => (word && !isLater(best, word) ? word : best), undefined);
 
 /** One Space whose two members have both meetings in their calendars. */
 async function openSpace(prisma: PrismaClient) {
@@ -160,10 +147,14 @@ async function openSpace(prisma: PrismaClient) {
       });
       await prisma.meetingSession.deleteMany({ where: { spaceId } });
     });
+    // The provider would otherwise hand a bot of the last walk to a new meeting at the same time.
+    for (const id of Object.values(ids))
+      await emulator.provider.unschedule(id, new AbortController().signal);
     const slots: Record<Meeting, number> = { P: 0, Q: 0 };
     place("P", 0);
     place("Q", 0);
-    const rules = new Rules();
+    const speech = new Rules();
+    const camera = new Rules();
     for (const [index, step] of steps.entries()) {
       const [action, target] = step.split(" ") as [string, string];
       const copy = target as Copy;
@@ -173,16 +164,18 @@ async function openSpace(prisma: PrismaClient) {
         place(target as Meeting, slots[target as Meeting]);
         continue;
       }
-      if (action === "mute" || action === "allow") {
-        const call = rules.on.get(copy)!;
-        const muted = action === "mute";
-        await runAsTenant(owner(call.owner), () =>
-          changeMeetingControls({ prisma, events }, owner(call.owner), call.id, {
-            speech: muted ? "muted" : "external",
-            cameraOff: muted,
+      if (["mute", "allow", "hide", "show"].includes(action)) {
+        const silent = action === "mute" || action === "hide";
+        const both = action === "mute" || action === "allow";
+        const { id, owner: by } = speech.on.get(copy)!;
+        await runAsTenant(owner(by), () =>
+          changeMeetingControls({ prisma, events }, owner(by), id, {
+            speech: both ? (silent ? "muted" : "external") : undefined,
+            cameraOff: silent,
           }),
         );
-        rules.choose(copy, muted ? "muted" : "allowed");
+        if (both) speech.choose(copy, silent);
+        camera.choose(copy, silent);
       } else if (action === "sync") await service.sync(connections[member]);
       else
         await runAsTenant(owner(member), () =>
@@ -199,29 +192,27 @@ async function openSpace(prisma: PrismaClient) {
         }),
         sessions: await prisma.meetingSession.findMany({ where: { spaceId } }),
       }));
-      for (const entry of COPIES) {
-        const id = bookings.find(({ eventId }) => eventId === ids[entry])?.sessionId;
-        if (!id) rules.on.delete(entry);
-        else if (rules.on.get(entry)?.id !== id)
-          rules.book(entry, id, slots[entry[1] as Meeting], slots);
+      for (const rules of [speech, camera]) {
+        for (const entry of COPIES) {
+          const id = bookings.find(({ eventId }) => eventId === ids[entry])?.sessionId;
+          if (!id) rules.on.delete(entry);
+          else if (rules.on.get(entry)?.id !== id)
+            rules.book(entry, id, slots[entry[1] as Meeting], slots);
+        }
+        for (const session of sessions) {
+          const call = rules.calls.get(session.id);
+          if (call) rules.handOver(call, session.userId === users.A ? "A" : "B");
+        }
       }
-      for (const session of sessions) {
-        const call = rules.calls.get(session.id);
-        if (call) rules.handOver(call, session.userId === users.A ? "A" : "B");
-      }
-      for (const call of new Set(rules.on.values())) {
-        const session = sessions.find(({ id }) => id === call.id)!;
-        const state = call.word?.state ?? "unanswered";
-        expect(
-          { speech: session.speechChoice, cameraOff: session.cameraOff },
-          steps.slice(0, index + 1).join(", "),
-        ).toEqual({
-          speech: { muted: "muted", allowed: "external", unanswered: null }[state],
-          cameraOff: state === "muted",
+      for (const { id, silent, allowed } of new Set(speech.on.values())) {
+        const { speechChoice, cameraOff } = sessions.find((session) => session.id === id)!;
+        expect({ speechChoice, cameraOff }, steps.slice(0, index + 1).join(", ")).toEqual({
+          speechChoice: silent ? "muted" : allowed ? "external" : null,
+          cameraOff: camera.calls.get(id)!.silent,
         });
       }
     }
-    return rules;
+    return speech;
   };
 
   await runAsSystem("seed the choices fixture", async () => {
@@ -304,7 +295,8 @@ postgres("choices carried between bookings (PostgreSQL)", () => {
       for (let index = 0; index < SPACES; index += 1) spaces.push(await openSpace(prisma));
       const ending = async (copy: Copy, steps: string) => {
         const rules = await spaces[0]!.run(steps.split(", ") as Step[]);
-        return rules.on.get(copy)?.word?.state ?? "unanswered";
+        const { silent, allowed } = rules.on.get(copy)!;
+        return silent ? "muted" : allowed ? "allowed" : "unanswered";
       };
       for (const [what, copy, steps, state] of [
         [
@@ -341,6 +333,30 @@ postgres("choices carried between bookings (PostgreSQL)", () => {
           "the other member's later unmute",
           "BP",
           "book BP, mute BP, book AP, skip BP, skip AP, book AP, allow AP, skip AP, book BP",
+          "unanswered",
+        ],
+        [
+          "the other member's later unmute, after the meeting moved",
+          "BP",
+          "book BP, mute BP, book AP, skip BP, skip AP, book AP, allow AP, skip AP, move P, book BP",
+          "muted",
+        ],
+        [
+          "a mute, then leave to speak for the event that stayed in the call",
+          "AP",
+          "book AP, book AQ, mute AP, skip AP, allow AQ, move P, book AP",
+          "muted",
+        ],
+        [
+          "leave to speak given after the event left the call",
+          "AQ",
+          "book AP, book AQ, skip AQ, allow AP, move Q, book AQ",
+          "unanswered",
+        ],
+        [
+          "leave to speak given before the event joined the call",
+          "AQ",
+          "book AP, allow AP, book AQ, move Q, sync A",
           "unanswered",
         ],
       ] as const)
