@@ -163,6 +163,7 @@ it("removes with a second save what its first one left unused, unless someone el
 });
 
 it("asks in the reply, never with a question card, wherever it says to ask", async () => {
+  expect(PAGE_EDIT_ASK).toMatch(/in your final reply .* Never ask with ask_user/);
   const problem = { shared: [], outside: [] };
   for (const text of [
     pageEditNote({ kind: "page_edit", pageId: "page-1", version: 1, spots: [] }),
