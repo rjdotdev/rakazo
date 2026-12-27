@@ -3,7 +3,7 @@ appId: com.rakazo.app
 - launchApp:
     clearState: true
     permissions:
-      notifications: deny
+      notifications: allow
 - runFlow: sign-in.yaml
 - tapOn: "Researcher"
 - extendedWaitUntil:

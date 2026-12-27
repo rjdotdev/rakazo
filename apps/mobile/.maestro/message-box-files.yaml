@@ -1,5 +1,5 @@
 appId: com.rakazo.app
-name: "Message box: three files"
+name: "Message box, three files"
 ---
 - runFlow: helpers/message-box-start.yaml
 - runFlow:

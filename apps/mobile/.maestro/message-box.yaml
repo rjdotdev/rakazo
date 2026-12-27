@@ -1,5 +1,5 @@
 appId: com.rakazo.app
-name: "Message box: sizes, editor, Back, lists and drafts"
+name: "Message box, sizes, editor, Back, lists and drafts"
 ---
 - runFlow: helpers/message-box-start.yaml
 - takeScreenshot: "box-01-empty"

@@ -1,5 +1,5 @@
 appId: com.rakazo.app
-name: "Message box: real pastes"
+name: "Message box, real pastes"
 ---
 - runFlow: helpers/message-box-start.yaml
 - runFlow:

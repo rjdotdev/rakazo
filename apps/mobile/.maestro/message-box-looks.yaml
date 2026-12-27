@@ -1,5 +1,5 @@
 appId: com.rakazo.app
-name: "Message box: dark, sideways, with a model, another language"
+name: "Message box, dark, sideways, with a model, another language"
 ---
 - runFlow: helpers/message-box-start.yaml
 - tapOn:

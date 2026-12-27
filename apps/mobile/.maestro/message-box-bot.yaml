@@ -1,5 +1,5 @@
 appId: com.rakazo.app
-name: "Message box: a draft while the bot answers, stops and fails"
+name: "Message box, a draft while the bot answers, stops and fails"
 ---
 - runFlow: helpers/message-box-start.yaml
 - tapOn:

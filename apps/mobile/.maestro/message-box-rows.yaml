@@ -1,5 +1,5 @@
 appId: com.rakazo.app
-name: "Message box: files over several rows"
+name: "Message box, files over several rows"
 ---
 - runFlow: helpers/message-box-start.yaml
 - runFlow:
