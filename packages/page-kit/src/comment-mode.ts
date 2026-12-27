@@ -18,7 +18,7 @@ type Marked = Omit<PageMark, "copies"> & { host: Element; copy?: string };
 
 const HOST_COMPONENT = 5;
 const MARK = /^(\d+):(\d+):([0-9a-f]{8}):([\w.$]+)$/;
-/** Picked inside the block that draws them. A chart has none of these, so it is picked whole. */
+/** Picked inside the block that draws them. A chart has none of these with a box, so it is picked whole. */
 const INNER = "tr,li,h1,h2,h3,h4,h5,h6,[role=row],[role=listitem],.rk-metric";
 const INLINE = "a,b,i,em,strong,small,span,code,abbr,label,mark,sub,sup,kbd,br";
 const MIN_WIDTH = 24;
@@ -119,7 +119,9 @@ function blockAt(target: Node, all: readonly Marked[]) {
   const blocks = around.filter(isBlock);
   const mark = blocks[blocks.length - 1];
   if (!mark) return null;
-  const part = start.closest(INNER);
+  // A bar is a row of its chart's grid without a box of its own, so nothing could be drawn around it.
+  const closest = start.closest(INNER);
+  const part = closest && getComputedStyle(closest).display !== "contents" ? closest : null;
   const inner = part && part !== mark.host && mark.host.contains(part) ? part : null;
   return { mark, inner, element: inner ?? mark.host };
 }

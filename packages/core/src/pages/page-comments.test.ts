@@ -178,6 +178,17 @@ it("follows the turn the newest comments started, to its reply", () => {
   // Stopped or failed: nothing was said, and the chat shows why.
   expect(pageEditProgress([asked], [], "p1")).toEqual({ state: "silent" });
   expect(pageEditProgress([asked, said("Done."), later], [], "p1")).toBeNull();
+  // The person answered a question of that turn, which then went on.
+  const question = {
+    role: "bot",
+    runId: "run-1",
+    blocks: [{ kind: "ask" as const, text: "Which?", status: "answered" as const }],
+  };
+  const answer = { ...later, runId: "run-1" };
+  expect(pageEditProgress([asked, question, answer, said("Done.")], [], "p1")).toEqual({
+    state: "replied",
+    reply: said("Done."),
+  });
   // Waiting behind another turn, the message does not name its own.
   const at = (minute: number) => ({ createdAt: new Date(minute * 60_000).toISOString() });
   const waiting = { ...asked, runId: undefined, ...at(5) };
@@ -190,4 +201,8 @@ it("follows the turn the newest comments started, to its reply", () => {
     run: { id: "run-0" },
   });
   expect(pageEditProgress([waiting, later], [{ ...run, id: "run-2" }], "p1")).toBeNull();
+  expect(pageEditProgress([waiting, question, answer, said("Done.")], [], "p1")).toEqual({
+    state: "replied",
+    reply: said("Done."),
+  });
 });

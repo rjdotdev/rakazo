@@ -511,6 +511,20 @@ describe("the reason is true for one card", () => {
   });
 });
 
+it("asks before it changes, removes or adds page data that nothing reads", async () => {
+  const data = (rest: string) => `/* page-sources\n{"spare": {"snapshot": 5}${rest}}\n*/\n`;
+  const source = data("") + page("<Callout>Rent</Callout>");
+  const place = await at(source, "<Callout");
+  const spare = '"spare": {"snapshot": 5}';
+  for (const now of ['"spare": {"snapshot": 6}', "", `${spare}, "new": {"snapshot": 1}`]) {
+    const result = await check(source, place, [spare, now]);
+    expect(result, now).toMatchObject({ ok: false, shared: [] });
+    expect((result as { outside: string[] }).outside.join(), now).toMatch(
+      now.includes("new") ? /new|spare/ : /spare/,
+    );
+  }
+});
+
 describe("the guide's own pages", () => {
   const example = PAGE_KIT_GUIDE.slice(
     PAGE_KIT_GUIDE.indexOf("## Example\n") + "## Example\n".length,

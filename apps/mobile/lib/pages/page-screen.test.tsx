@@ -905,12 +905,12 @@ it("sends comments on tapped parts from the page and shows the version they brin
   };
   try {
     // A page drawn by a server from before comments never says that it can be picked.
-    expect(button("Comment")!.disabled).toBe(true);
+    expect(button("Comment on a part")!.disabled).toBe(true);
     await post({ type: "rakazo-page:scroll", top: 0 });
     // Nothing on the page can be picked until the person turns commenting on.
     await pick(0, "aaaaaaaa", "First");
     expect(container.querySelector("input:not([type=checkbox])")).toBeNull();
-    await press("Comment");
+    await press("Comment on a part");
     expect(host.told).toMatchObject({ on: true, items: [] });
     await pick(0, "aaaaaaaa", "First");
     await write("Shorter");
@@ -992,7 +992,7 @@ it("sends comments on tapped parts from the page and shows the version they brin
     expect(container.textContent).toContain("Done. Both are changed.");
 
     // A turn that ends without a word says so, with the way to the chat.
-    await press("Comment");
+    await press("Comment on a part");
     await pick(20, "bbbbbbbb", "Second");
     await write("Warmer");
     host.thread = { ...host.thread, messages: host.thread.messages.slice(0, 1) };

@@ -18,7 +18,7 @@ export function PageCommentToggle({
   onToggle: () => void;
 }) {
   const { t } = useLingui();
-  const label = on ? t`Done commenting` : t`Comment`;
+  const label = on ? t`Done commenting` : t`Comment on a part`;
   return (
     <div className="relative">
       {/* The first Escape is for the mode, not for a tooltip that keyboard focus opened. */}

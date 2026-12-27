@@ -1,3 +1,5 @@
+import { PAGE_EDIT_ASK } from "@rakazo/core";
+
 const NOT_SAVED = "Nothing was saved.";
 
 export const PAGE_EDIT_UNREADABLE = `What the user commented on could not be read, so no page and no list can change in this turn. ${NOT_SAVED}`;
@@ -10,14 +12,12 @@ export const PAGE_EDIT_METADATA = `The user commented on parts of the page, so i
 
 export const PAGE_EDIT_GONE = `The parts the user commented on are no longer on the page, so nothing in it can change in this turn. ${NOT_SAVED} Tell the user the page changed meanwhile.`;
 
-const OR_ASK = "If that cannot do it, tell the user what else may change and ask for a yes.";
+const OR_ASK = `If that cannot do it, ${PAGE_EDIT_ASK}.`;
 
 /** Why a block that one piece of code draws several times has limits of its own. */
 const COPIES = {
-  entry:
-    "The commented block is one of several drawn by the same code: change its listEntry. A look of its own needs that code, so ask first.",
-  unknown:
-    "The commented block is one of several drawn by the same code, and it cannot be told which data only it uses, so ask first.",
+  entry: `The commented block is one of several drawn by the same code: change its listEntry. For a look of its own, which needs that code, ${PAGE_EDIT_ASK}.`,
+  unknown: `The commented block is one of several drawn by the same code, and it cannot be told which data only it uses. So ${PAGE_EDIT_ASK}.`,
 };
 
 /** What a save would change apart from the commented parts, for the bot to leave alone. */

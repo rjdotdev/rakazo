@@ -89,7 +89,7 @@ async function render(page = plan, chat = "first", open: boolean | "closing" = t
     );
   });
   // A page says that its parts can be picked once it draws.
-  if (button("Comment")?.disabled)
+  if (button("Comment on a part")?.disabled)
     await act(async () => view.frame!.receive({ type: "rakazo-page:scroll", top: 0 }));
 }
 
@@ -174,7 +174,7 @@ async function add(start: number, text: string) {
 it("queues comments on parts of the page and sends them with the next message", async () => {
   await pick(0);
   expect(box()).toBeNull();
-  await click("Comment");
+  await click("Comment on a part");
   expect(container.textContent).toContain("Click anything to comment");
   await pick(0);
   expect(button("Add comment")!.disabled).toBe(true);
@@ -191,7 +191,7 @@ it("queues comments on parts of the page and sends them with the next message", 
   expect(text).toContain("> First\n\nShorter");
   expect(pageEdit).toEqual({ pageId: "p1", spots: [spot(0), spot(20)] });
   expect(waiting()).toBeUndefined();
-  expect(button("Comment")!.getAttribute("aria-pressed")).toBe("false");
+  expect(button("Comment on a part")!.getAttribute("aria-pressed")).toBe("false");
 
   // The version it brings starts where the old one was, with both parts outlined.
   view.frame!.receive({ type: "rakazo-page:scroll", top: 90 });
@@ -204,7 +204,7 @@ it("queues comments on parts of the page and sends them with the next message", 
 });
 
 it("edits and removes a comment from the page, and Escape closes the box before the mode", async () => {
-  await click("Comment");
+  await click("Comment on a part");
   await add(0, "Shorter");
   await act(async () => {
     view.frame!.receive({
@@ -232,12 +232,12 @@ it("edits and removes a comment from the page, and Escape closes the box before 
   expect(waiting()).toBeUndefined();
 
   await act(async () => expect(view.onEscape()).toBe(true));
-  expect(button("Comment")).toBeDefined();
+  expect(button("Comment on a part")).toBeDefined();
   expect(view.onEscape()).toBe(false);
 });
 
 it("keeps a note still being typed when the others go out", async () => {
-  await click("Comment");
+  await click("Comment on a part");
   await add(0, "Shorter");
   await pick(20);
   await type("Half a thou");
@@ -250,7 +250,7 @@ it("keeps a note still being typed when the others go out", async () => {
 });
 
 it("keeps a half-typed note when the page closes, and lets a required reload pass once it is sent", async () => {
-  await click("Comment");
+  await click("Comment on a part");
   await pick(0);
   await type("Half a thou");
   // The view stays mounted while the page leaves the screen.
@@ -262,7 +262,7 @@ it("keeps a half-typed note when the page closes, and lets a required reload pas
 });
 
 it("draws no comment where its part used to be", async () => {
-  await click("Comment");
+  await click("Comment on a part");
   await add(0, "Shorter");
   const { items } = view.frame!.message as { items: { id: string }[] };
   await act(async () => {
@@ -283,7 +283,7 @@ it("opens at the section asked for instead of where the page was", () => {
 });
 
 it("keeps the words of a comment whose part is gone, and moves it to the part picked next", async () => {
-  await click("Comment");
+  await click("Comment on a part");
   await add(0, "Shorter");
   await render({ ...plan, version: 2, marks: marks("cccccccc") });
   expect(waiting()).toEqual(["Shorter"]);
@@ -299,7 +299,7 @@ it("keeps the words of a comment whose part is gone, and moves it to the part pi
 });
 
 it("shows which comment lost its part when a send fails with the page closed", async () => {
-  await click("Comment");
+  await click("Comment on a part");
   await add(0, "Shorter");
   await render(plan, "first", false);
   const get = vi.fn(async () => ({ marks: marks("cccccccc") }));
@@ -326,7 +326,7 @@ it("shows which comment lost its part when a send fails with the page closed", a
 });
 
 it("repeats a send whose answer was lost as the same message until the comments change", async () => {
-  await click("Comment");
+  await click("Comment on a part");
   await add(0, "Shorter");
   onSend.mockResolvedValue(false);
   await click("Send");
@@ -339,7 +339,7 @@ it("repeats a send whose answer was lost as the same message until the comments 
   expect(nonces()[1]).toBe(nonces()[0]);
 
   await render(plan, "again");
-  await click("Comment");
+  await click("Comment on a part");
   await add(20, "Warmer");
   await click("Send");
   expect(nonces()[2]).not.toBe(nonces()[0]);
@@ -367,7 +367,7 @@ it("says the bot is editing the page, then what it did", async () => {
 
 it("offers comments only for a page of the chat whose composer is on screen", async () => {
   await render({ ...plan, botId: "bot-2" });
-  expect(button("Comment")).toBeUndefined();
+  expect(button("Comment on a part")).toBeUndefined();
   await render({ ...plan, marks: [] });
-  expect(button("Comment")).toBeUndefined();
+  expect(button("Comment on a part")).toBeUndefined();
 });

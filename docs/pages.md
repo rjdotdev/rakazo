@@ -24,8 +24,8 @@ from a link, they last until it reloads.
 
 ## Comment on a page
 
-Point at what you want changed instead of describing it. On a page you own, choose **Comment** at
-the top right, or press Cmd/Ctrl+Shift+C on a computer.
+Point at what you want changed instead of describing it. On a page you own, choose **Comment on a
+part** at the top right, or press Cmd/Ctrl+Shift+C on a computer.
 
 1. Click a chart, table, heading or any other block. You can also select a few words and choose
    **Comment**.
@@ -34,12 +34,13 @@ the top right, or press Cmd/Ctrl+Shift+C on a computer.
    there, or select a comment on the page, to edit or remove it.
 4. Send your next message. Your comments go with it, with or without other text.
 
-On a phone, tap **Comment**, tap a block, save your comment and send them all from the page.
+On a phone, tap **Comment on a part**, tap a block, save your comment and send them all from the page.
 
 The bot changes only the parts you picked. When it needs more than that, or cannot tell whether other
 parts would change too, it says so and asks. Answer yes and it goes ahead. It asks before it changes:
 
 - numbers, text or data that another part of the page uses too
+- page data that nothing on the page shows
 - how one card of a list looks, when the same code draws the others. Its own text and numbers
   change without asking when the page shows the whole list once
 - a card of a list that the page filters, sorts, numbers or uses in several places, or a card with

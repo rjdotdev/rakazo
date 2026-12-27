@@ -16,6 +16,7 @@ export default function App() {
         <button onClick={() => { window.pressed = true; }}>Pay</button>
         <Stat label="Open" />
         <Stat label="Closed" />
+        <Bars bars={[{ label: "Heating", value: 3 }, { label: "Water", value: 1 }]} />
         {line("Rent")}
         {line("Food")}
         {["Ada", "Ben"].map((name) => <Text key={name}>{name}</Text>)}
@@ -123,6 +124,13 @@ it("picks a block, a row inside one, the title and one copy of a repeated block"
   expect(picks().at(-1)).toMatchObject({
     spot: { ...markOf("<Text key"), repeat: 1, text: "Ben" },
   });
+});
+
+it("picks a whole chart when the bar in it has no box to draw around", async () => {
+  await mode(true);
+  await click(find("Heating"));
+  expect(picks().at(-1)).toMatchObject({ spot: markOf("<Bars") });
+  expect(picks().at(-1)).not.toHaveProperty("path");
 });
 
 it("outlines the commented places, follows them, and says when one is not there", async () => {

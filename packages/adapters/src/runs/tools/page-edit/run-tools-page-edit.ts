@@ -1,5 +1,5 @@
 import type { PageEditBlock } from "@rakazo/contracts";
-import { pageImageNames, turnPageEdit } from "@rakazo/db";
+import { pageImageNames, storedMessageBlocks, turnPageEdit } from "@rakazo/db";
 import {
   checkPageEdit,
   followPageSpots,
@@ -65,6 +65,20 @@ export async function versionsSince(
   return rows[0]?.version === version ? rows.map((row) => row.source) : [];
 }
 
+/** Whether only this turn has saved the page since the comments: each save posts its card. */
+async function savedAlone({ deps, run }: RunContext, edit: PageEditBlock, page: PageNow) {
+  const saves = page.currentVersion - edit.version;
+  if (!saves) return true;
+  const cards = await deps.prisma.message.findMany({
+    where: { runId: run.id, role: "bot" },
+    select: { id: true, blocks: true },
+  });
+  const own = cards
+    .flatMap(storedMessageBlocks)
+    .flatMap((block) => (block.kind === "page" && block.pageId === page.id ? [block.version] : []));
+  return new Set(own).size === saves;
+}
+
 /** Why the new source or pictures reach past the commented parts; undefined when they do not. */
 export async function pageEditProblem(
   ctx: RunContext,
@@ -72,7 +86,9 @@ export async function pageEditProblem(
   page: PageNow,
   save: { source: string; images: readonly string[] },
 ): Promise<string | undefined> {
-  const versions = await versionsSince(ctx, edit, page);
+  const all = await versionsSince(ctx, edit, page);
+  // What this turn did may be done again in another way, so its saves count as one.
+  const versions = (await savedAlone(ctx, edit, page)) ? all.slice(0, 1) : all;
   const current = versions.at(-1);
   const spots = current === undefined ? [] : await followPageSpots(versions, edit.spots);
   if (current === undefined || !spots.length) return PAGE_EDIT_GONE;

@@ -64,7 +64,7 @@ test("an owner's comments go out with one message and the next version takes ove
 }) => {
   const { frame, view, saveAsBot } = await openNewPage(page, "Garden plan", GARDEN);
   await expect(frame.getByText("Water twice a week.")).toBeVisible();
-  await view.getByRole("button", { name: "Comment", exact: true }).click();
+  await view.getByRole("button", { name: "Comment on a part" }).click();
   await expect(page.getByText("Click anything to comment")).toBeVisible();
 
   await frame.getByText("Water twice a week.").click();
@@ -77,7 +77,7 @@ test("an owner's comments go out with one message and the next version takes ove
 
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(pill(page, 2)).toHaveCount(0, { timeout: 30_000 });
-  await expect(view.getByRole("button", { name: "Comment", exact: true })).toHaveAttribute(
+  await expect(view.getByRole("button", { name: "Comment on a part" })).toHaveAttribute(
     "aria-pressed",
     "false",
   );
@@ -107,7 +107,7 @@ test("comments on a figure, words and a row follow their blocks and wait when on
   await page.emulateMedia({ colorScheme: "dark" });
   const { frame, view, saveAsBot } = await openNewPage(page, "Cash flow", STUDIO);
   await expect(frame.getByText("$16,300")).toBeVisible();
-  await view.getByRole("button", { name: "Comment", exact: true }).click();
+  await view.getByRole("button", { name: "Comment on a part" }).click();
 
   await frame.getByText("$16,300").click();
   await writeComment(page, "Call this Profit.");
@@ -136,6 +136,7 @@ test("comments on a figure, words and a row follow their blocks and wait when on
   await expect(
     page.getByText("A commented part changed. Pick it again or remove it."),
   ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
   await pill(page, 3).click();
   await expect(page.getByRole("button", { name: "Pick again" })).toHaveCount(1);
   await page.getByRole("button", { name: /^Remove comment: .*Payroll/ }).click();
@@ -145,6 +146,6 @@ test("comments on a figure, words and a row follow their blocks and wait when on
 
   await view.getByRole("button", { name: "Done commenting" }).focus();
   await page.keyboard.press("Escape");
-  await expect(view.getByRole("button", { name: "Comment", exact: true })).toBeVisible();
+  await expect(view.getByRole("button", { name: "Comment on a part" })).toBeVisible();
   await expect(view).toBeVisible();
 });

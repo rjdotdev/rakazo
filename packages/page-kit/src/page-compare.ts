@@ -41,9 +41,6 @@ function drawnItems(source: string, children: readonly Node[]): Item[] {
   });
 }
 
-const isData = ({ tree }: PageRead, node: Node) =>
-  tree.data !== null && covers(rangeOf(tree.data), node);
-
 /** Statements and properties, each `const` on its own. */
 const parts = (body: readonly Node[]) =>
   body.flatMap((node) => {
@@ -225,8 +222,7 @@ export function comparePages(
         last = at;
         if (attempt(() => same(node, other))) continue;
       }
-      const owned = old.ownership(node);
-      if (owned === "owned" || (owned === "unread" && isData(before, node))) {
+      if (old.ownership(node) === "owned") {
         if (other) asked.push(other);
         continue;
       }
@@ -294,11 +290,7 @@ export function comparePages(
     found.set(place, { start, end, repeat: undefined, copy: undefined, entries: undefined });
   }
   const now = openPage(after, [...found.values()]);
-  for (const node of asked) {
-    // Something that nothing uses cannot show, but new code runs all the same.
-    const isUnused = now.ownership(node) === "unread" && isData(after, node);
-    if (!isUnused && !now.isOpen(node)) differs(node, undefined, now);
-  }
+  for (const node of asked) if (!now.isOpen(node)) differs(node, undefined, now);
   for (const page of [old, now])
     for (const { node, root } of page.read.writesOf(page.open()))
       if (problems.length < PROBLEMS_MAX) problems.push({ node: root ?? node, page, writes: node });

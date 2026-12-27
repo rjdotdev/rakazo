@@ -478,7 +478,7 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
               <PagePinMenu options={pinOptions} pending={pin.pending} />
               {commenting.available ? (
                 <NativeActionButton
-                  accessibilityLabel={commenting.on ? t`Done commenting` : t`Comment`}
+                  accessibilityLabel={commenting.on ? t`Done commenting` : t`Comment on a part`}
                   icon={{ ios: "hand.tap", android: "hand-left-outline", size: 20 }}
                   prominence="secondary"
                   selected={commenting.on}
@@ -535,7 +535,7 @@ function PageActions({
       {commenting.available ? (
         <Stack.Toolbar.Button
           icon={commenting.on ? "hand.tap.fill" : "hand.tap"}
-          accessibilityLabel={commenting.on ? t`Done commenting` : t`Comment`}
+          accessibilityLabel={commenting.on ? t`Done commenting` : t`Comment on a part`}
           disabled={!commenting.heard}
           onPress={commenting.toggle}
         />

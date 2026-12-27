@@ -1,9 +1,11 @@
 import type { PageEditBlock, PageVisibility } from "@rakazo/contracts";
+import { PAGE_EDIT_ASK, pageEditNote } from "@rakazo/core";
 import { pageSourceMarks } from "@rakazo/page-kit/page-marks";
 import { describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../../assembly/run-context.js";
 import { collectionTools } from "../run-tools-collections.js";
 import { holdSharedPageSave, pageTools } from "../run-tools-pages.js";
+import * as prompts from "./run-tools-page-edit.prompt.js";
 import { pageEditListProblem } from "./run-tools-page-edit-lists.js";
 
 const SOURCE = `const App = () => (
@@ -33,6 +35,8 @@ async function commentTurn(
     visibility?: PageVisibility;
     versions?: string[];
     lists?: { id: string; fields: unknown }[];
+    /** The versions this turn posted a card for; every save of a turn does. */
+    cards?: () => number[];
     spots?: PageEditBlock["spots"];
   } = {},
 ) {
@@ -83,6 +87,14 @@ async function commentTurn(
       findFirst: vi.fn(async () => options.lists?.[0] ?? null),
     },
     collectionRecord: { findFirst: vi.fn(async () => ({ collectionId: "c-tasks" })) },
+    message: {
+      findMany: vi.fn(async () =>
+        (options.cards?.() ?? []).map((version) => ({
+          id: `card-${version}`,
+          blocks: [{ kind: "page", pageId: "page-1", version, title: "Plan" }],
+        })),
+      ),
+    },
     pageReaderState: { findUnique: vi.fn(async () => null) },
     $transaction: vi.fn(async (work: (client: unknown) => unknown) => work(tx)),
   };
@@ -129,6 +141,39 @@ it("saves a change inside the commented part, and a second one after it grew", a
     unchanged: true,
   });
   expect(versions).toHaveLength(3);
+});
+
+it("removes with a second save what its first one left unused, unless someone else saved too", async () => {
+  const source = SOURCE.replace("const App", 'const day = "Friday";\nconst App').replace(
+    "Ship on Friday.",
+    "Ship on {day}.",
+  );
+  const turn = async (cards: number[]) =>
+    commentTurn([], {
+      versions: [source],
+      spots: [await spotOf("<Text>Ship", source)],
+      cards: () => cards,
+    });
+  const saves = async ({ save }: Awaited<ReturnType<typeof turn>>) => [
+    await save(change("Ship on {day}.", "Ship on Monday.")),
+    await save(change('const day = "Friday";\n', "")),
+  ];
+  expect(await saves(await turn([2]))).toMatchObject([{ version: 2 }, { version: 3 }]);
+  expect(await saves(await turn([]))).toMatchObject([{ version: 2 }, refusal("day")]);
+});
+
+it("asks in the reply, never with a question card, wherever it says to ask", async () => {
+  const problem = { shared: [], outside: [] };
+  for (const text of [
+    pageEditNote({ kind: "page_edit", pageId: "page-1", version: 1, spots: [] }),
+    prompts.pageEditOutside(problem),
+    prompts.pageEditOutside({ ...problem, shared: ["day"] }),
+    prompts.pageEditOutside({ ...problem, inPlace: ["days.sort()"] }),
+    prompts.pageEditOutside({ ...problem, copies: "entry" }),
+    prompts.pageEditOutside({ ...problem, copies: "unknown" }),
+    prompts.pageEditSharedLists(["tasks"]),
+  ])
+    expect(text).toContain(PAGE_EDIT_ASK);
 });
 
 it("refuses a change outside it, whether by edits or by the whole source", async () => {

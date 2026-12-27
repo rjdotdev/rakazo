@@ -88,6 +88,20 @@ it("lets go of a send the server refused, but not of one it may have taken", () 
   expect(fails(503)).toBe("n1");
 });
 
+it("closes the box of a comment that is taken back in the chat", () => {
+  const { waiting, add, said } = store();
+  add(A, "Shorter");
+  add(B, "Warmer");
+  const [first, second] = waiting.get().citations;
+  waiting.edit(first as never);
+  waiting.write("Much shorter");
+  waiting.remove(second!);
+  expect(waiting.get().note?.text).toBe("Much shorter");
+  waiting.remove(first!);
+  expect(waiting.get().note).toBeNull();
+  expect(said()).toEqual([]);
+});
+
 it("moves a comment whose part is gone to the part picked next, and keeps only one of it", () => {
   const { waiting, add, said } = store();
   add(A, "Shorter");

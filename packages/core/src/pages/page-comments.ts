@@ -246,7 +246,12 @@ export function pageEditProgress<T extends ProgressMessage, R extends ProgressRu
     const before = (a = "", b = "") => Date.parse(a) < Date.parse(b);
     if (run) return { state: before(run.createdAt, asked.createdAt) ? "queued" : "working", run };
   }
-  if (later.some((message) => message.role === "user")) return null;
+  // An answer to the bot's own question belongs to a turn that has already spoken.
+  const spoke = new Set<string | undefined>([asked.runId]);
+  for (const { role, runId } of later) {
+    if (role === "bot") spoke.add(runId);
+    else if (role === "user" && !(runId && spoke.has(runId))) return null;
+  }
   const reply = later.findLast(
     (message) =>
       message.role === "bot" &&
