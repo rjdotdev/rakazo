@@ -122,7 +122,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
           analytics: { capture } as never,
           sandbox: {} as never,
           events: { notify } as never,
-          jobs: { enqueue } as never,
+          jobs: { enqueue, enqueueIn: vi.fn(), cancel: vi.fn() } as never,
         },
         actor,
         target,
@@ -193,7 +193,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
               prisma,
               sandbox: {} as never,
               events: { notify } as never,
-              jobs: { enqueue } as never,
+              jobs: { enqueue, enqueueIn: vi.fn(), cancel: vi.fn() } as never,
             },
             actor,
             target,
@@ -346,7 +346,12 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     const submit = () =>
       runAsTenant(actor, () =>
         sendThreadMessage(
-          { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+          {
+            prisma,
+            sandbox: {} as never,
+            events: { notify } as never,
+            jobs: { enqueue, enqueueIn: vi.fn(), cancel: vi.fn() } as never,
+          },
           actor,
           privateTarget(),
           { meetingTranscript: "Done", clientNonce },
@@ -371,7 +376,12 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     });
     const result = await runAsTenant(actor, () =>
       sendThreadMessage(
-        { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+        {
+          prisma,
+          sandbox: {} as never,
+          events: { notify } as never,
+          jobs: { enqueue, enqueueIn: vi.fn(), cancel: vi.fn() } as never,
+        },
         actor,
         privateTarget(),
         { meetingTranscript: "Paris" },
@@ -571,7 +581,12 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     });
     const result = await runAsTenant(actor, () =>
       sendThreadMessage(
-        { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+        {
+          prisma,
+          sandbox: {} as never,
+          events: { notify } as never,
+          jobs: { enqueue, enqueueIn: vi.fn(), cancel: vi.fn() } as never,
+        },
         actor,
         groupTarget,
         {
@@ -632,7 +647,12 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
   const sendPlainToGroup = (text: string) =>
     runAsTenant(actor, () =>
       sendThreadMessage(
-        { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+        {
+          prisma,
+          sandbox: {} as never,
+          events: { notify } as never,
+          jobs: { enqueue, enqueueIn: vi.fn(), cancel: vi.fn() } as never,
+        },
         actor,
         groupTarget,
         { text, mentions: [], clientNonce: randomUUID() },
@@ -907,7 +927,12 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
   function sendConfirmedImage(artifactId: string, text: string) {
     return runAsTenant(actor, () =>
       sendThreadMessage(
-        { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+        {
+          prisma,
+          sandbox: {} as never,
+          events: { notify } as never,
+          jobs: { enqueue, enqueueIn: vi.fn(), cancel: vi.fn() } as never,
+        },
         actor,
         privateTarget(),
         { text, artifactIds: [artifactId], imageHandling: "confirm", clientNonce: randomUUID() },
@@ -953,7 +978,12 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       });
       const result = await runAsTenant(actor, () =>
         sendThreadMessage(
-          { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+          {
+            prisma,
+            sandbox: {} as never,
+            events: { notify } as never,
+            jobs: { enqueue, enqueueIn: vi.fn(), cancel: vi.fn() } as never,
+          },
           actor,
           target,
           {
@@ -1352,7 +1382,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
             prisma: db,
             sandbox: {} as never,
             events: { notify } as never,
-            jobs: { enqueue } as never,
+            jobs: { enqueue, enqueueIn: vi.fn(), cancel: vi.fn() } as never,
           },
           actor,
           privateTarget(),
@@ -1417,7 +1447,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
           prisma,
           sandbox: sandbox as never,
           events: { notify } as never,
-          jobs: { enqueue } as never,
+          jobs: { enqueue, enqueueIn: vi.fn(), cancel: vi.fn() } as never,
         },
         actor,
         privateTarget(),
@@ -1530,7 +1560,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
             prisma: failing as PrismaClient,
             sandbox: {} as never,
             events: { notify } as never,
-            jobs: { enqueue } as never,
+            jobs: { enqueue, enqueueIn: vi.fn(), cancel: vi.fn() } as never,
           },
           actor,
           privateTarget(),

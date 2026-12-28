@@ -1470,6 +1470,14 @@ describe("threadSnapshot", () => {
   });
 });
 
+/** The reads that find no work handed on. */
+function noDelegatedWork() {
+  return {
+    run: { findMany: vi.fn().mockResolvedValue([]) },
+    cloudAgent: { findMany: vi.fn().mockResolvedValue([]) },
+  };
+}
+
 type TriggerFilter = { not?: string; notIn?: string[] };
 
 function matchesTriggerFilter(trigger: string | undefined, filter: TriggerFilter | undefined) {
@@ -4677,7 +4685,7 @@ describe("stopThreadRuns", () => {
     } as unknown as Parameters<ReturnType<typeof cancelThreadRuns>>[0];
 
     await cancelThreadRuns(
-      { spaceId: "space-1" },
+      { spaceId: "space-1", userId: "user-1" },
       { kind: "bot", botId: "bot-1", threadId: "thread-1" },
       undefined,
       { routineId: "routine-1", runId: "run-1" },
@@ -4748,6 +4756,7 @@ describe("stopThreadRuns", () => {
       },
     };
     const prisma = {
+      ...noDelegatedWork(),
       $transaction: vi.fn(async (callback: (client: typeof transaction) => unknown) =>
         callback(transaction),
       ),
@@ -4776,6 +4785,7 @@ describe("stopThreadRuns", () => {
         prisma,
         sandbox: { releaseScreen, execute } as unknown as SandboxProvider,
         events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
+        jobs: { enqueue: vi.fn(), enqueueIn: vi.fn(), cancel: vi.fn() },
       },
       actor,
       target,
@@ -4892,6 +4902,7 @@ describe("stopThreadRuns", () => {
       },
     };
     const prisma = {
+      ...noDelegatedWork(),
       $transaction: vi.fn(async (callback: (client: typeof transaction) => unknown) =>
         callback(transaction),
       ),
@@ -4918,6 +4929,7 @@ describe("stopThreadRuns", () => {
         prisma,
         sandbox: {} as SandboxProvider,
         events: { notify } as never,
+        jobs: { enqueue: vi.fn(), enqueueIn: vi.fn(), cancel: vi.fn() },
       },
       actor,
       target,
@@ -5002,6 +5014,7 @@ describe("stopThreadRuns", () => {
       event: { create: vi.fn(), deleteMany: vi.fn() },
     };
     const prisma = {
+      ...noDelegatedWork(),
       $transaction: vi.fn(async (callback: (client: typeof transaction) => unknown) =>
         callback(transaction),
       ),
@@ -5025,6 +5038,7 @@ describe("stopThreadRuns", () => {
         prisma,
         sandbox: {} as SandboxProvider,
         events: { notify } as never,
+        jobs: { enqueue: vi.fn(), enqueueIn: vi.fn(), cancel: vi.fn() },
       },
       actor,
       target,
@@ -5048,6 +5062,7 @@ describe("stopThreadRuns", () => {
       callback(transaction),
     );
     const prisma = {
+      ...noDelegatedWork(),
       $transaction,
       computer: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
       computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
@@ -5058,6 +5073,7 @@ describe("stopThreadRuns", () => {
         prisma,
         sandbox: {} as SandboxProvider,
         events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
+        jobs: { enqueue: vi.fn(), enqueueIn: vi.fn(), cancel: vi.fn() },
       },
       { spaceId: "workspace-1", userId: "user-1" } as Actor,
       {

@@ -847,6 +847,7 @@ async function handleTranscript(text: string) {
     const receipt = await sendRequest;
     if (!state || state.botId !== botId || callId !== turnCallId) return;
     if ("runId" in receipt) awaitedRunId = receipt.runId ?? null;
+    if (turn.kind === "send" && !awaitedRunId) return finishTurnWithoutReply(); // A lone "stop".
   } catch (error) {
     // The call guard already ended a call whose chat moved.
     if (!state || state.botId !== botId || callId !== turnCallId || isChatMovedError(error)) return;
@@ -929,7 +930,6 @@ function reactToThread() {
     }
     if (!isRunWorking(thread?.run?.status)) {
       spokenMessageIds.add(lastBot.id);
-      awaitingReply = false;
       finishTurnWithoutReply();
     }
   }
@@ -952,6 +952,7 @@ function reactToThread() {
 }
 
 function finishTurnWithoutReply() {
+  awaitingReply = false;
   if (!autoLanguage || streamRunId === null) {
     void listen();
     return;
