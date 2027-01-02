@@ -74,6 +74,8 @@ describe("agent import translations", () => {
       const texts = new Map(catalog(locale).map((entry) => [entry.id, entry.text]));
       const blank = ids.filter((id) => !texts.get(id));
       expect(blank, locale).toEqual([]);
+      const english = ids.filter((id) => id.endsWith(".") && texts.get(id) === id);
+      expect(english, locale).toEqual([]);
     }
   });
 });

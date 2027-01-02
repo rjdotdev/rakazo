@@ -19,9 +19,7 @@ vi.mock("@rakazo/ui-web", () => ({
     size: _size,
     ...props
   }: React.ComponentProps<"button"> & { variant?: string; size?: string }) => (
-    <button {...props}>
-      {children}
-    </button>
+    <button {...props}>{children}</button>
   ),
   LogoAvatar: () => <svg aria-hidden="true" data-rakazo-logo="" />,
   Input: (props: React.ComponentProps<"input">) => <input {...props} />,
