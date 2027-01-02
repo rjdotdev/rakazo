@@ -2921,12 +2921,18 @@ class EnhancedBrowserTest(unittest.TestCase):
         self.assertNotIn("output", result)
 
     def test_safe_page_allows_common_read_and_wait_helpers_while_blocking_escapes(self):
+        ns = {}
+        runner_defs = helper.PLAYWRIGHT_RUNNER.split("CODE = ")[0]
+        exec(runner_defs.replace("from playwright.sync_api import Error, sync_playwright\n", ""), ns)
+        raw = MagicMock()
+        safe = ns["_SafePage"](raw)
         for name in ("is_visible", "get_attribute", "inner_html", "input_value",
                      "eval_on_selector", "eval_on_selector_all", "bring_to_front",
                      "set_default_timeout", "expect_navigation", "wait_for_response"):
-            self.assertIn(f'"{name}"', helper.PLAYWRIGHT_RUNNER)
+            self.assertIs(getattr(safe, name), getattr(raw, name))
         for blocked in ("context", "browser", "set_input_files", "frames", "main_frame", "expect_popup"):
-            self.assertNotIn(f'"{blocked}"', helper.PLAYWRIGHT_RUNNER)
+            with self.subTest(blocked=blocked), self.assertRaisesRegex(AttributeError, "not exposed"):
+                getattr(safe, blocked)
 
     def test_safe_page_goto_allows_same_site_and_blocks_cross_site_or_file(self):
         ns = {}
