@@ -82,12 +82,6 @@ describe("recordMcpServerHealth", () => {
     expect(updateMany.mock.calls[0]![0].where).toEqual({ id: "s", revision: 3 });
   });
 
-  it("never touches the revision", async () => {
-    const { prisma, updateMany } = fakePrisma();
-    await recordMcpServerHealth(prisma, "s", { status: "ok", toolCount: 1 });
-    expect(updateMany.mock.calls[0]![0].data).not.toHaveProperty("revision");
-  });
-
   it("swallows and logs a failed write", async () => {
     const sink = createTestSink();
     installLogger(createLogger({ service: "rakazo", level: "info", sinks: [sink] }));

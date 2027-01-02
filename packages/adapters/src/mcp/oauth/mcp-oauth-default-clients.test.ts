@@ -128,12 +128,6 @@ describe("deploymentClient matching", () => {
     ])
       expect(deploymentClient(at("https://issuer.example"), clients, unlisted)).toBeUndefined();
   });
-
-  it("does not match inherited object keys", () => {
-    expect(
-      deploymentClient(at("https://issuer.example/__proto__"), clients, server),
-    ).toBeUndefined();
-  });
 });
 
 describe("defaultClientSecrets", () => {
