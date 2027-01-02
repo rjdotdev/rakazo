@@ -133,27 +133,9 @@ describe("run state machine", () => {
     expect(() => assertTransition("completed", "running")).toThrow(/illegal/i);
   });
 
-  it("never leaves a terminal state except failed retry", () => {
-    fc.assert(
-      fc.property(
-        fc.constantFrom("completed" as const, "cancelled" as const),
-        fc.constantFrom(
-          "queued" as const,
-          "leased" as const,
-          "running" as const,
-          "waiting_input" as const,
-          "completed" as const,
-        ),
-        (from, to) => {
-          expect(canTransition(from, to)).toBe(false);
-        },
-      ),
-    );
-  });
-
-  it("leaves a finished state on no walk of allowed transitions, except a failed run retrying", () => {
+  it("leaves a finished state on no walk of allowed transitions, except a failed run retrying", async () => {
     const status = fc.constantFrom(...RunStatus.options);
-    fc.assert(
+    await fc.assert(
       fc.property(status, fc.array(status, { maxLength: 40 }), (start, attempts) => {
         let current = start;
         for (const to of attempts) {

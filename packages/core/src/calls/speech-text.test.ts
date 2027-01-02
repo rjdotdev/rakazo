@@ -309,8 +309,8 @@ describe("toUtterances", () => {
     }
   });
 
-  it("preserves mixed Unicode text across different budgets", () => {
-    fc.assert(
+  it("preserves mixed Unicode text across different budgets", async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.constantFrom("中", "あ", "𠮷", "e\u0301", "क्\u200dष", "葛\u{e0100}", "。"), {
           minLength: 1,
