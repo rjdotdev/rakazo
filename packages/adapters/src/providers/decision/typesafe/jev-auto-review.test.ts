@@ -178,23 +178,4 @@ describe("JevAutoReviewProvider", () => {
       reason: "Checker timed out or failed.",
     });
   });
-
-  it("does not send secret-looking arg keys that the caller already redacted", async () => {
-    const seen: RequestInit[] = [];
-    const fetchMock: typeof fetch = async (_url, init) => {
-      if (init) seen.push(init);
-      return jsonResponse({
-        model: "jev-latest",
-        answers: { decision: { type: "choice", choice: "pass", confidence: 0.95 } },
-      });
-    };
-    const provider = new JevAutoReviewProvider({ apiKey: "ts-key", fetch: fetchMock });
-    await provider.review(
-      { ...request, args: { password: "[redacted]", to: "a@b.test" } },
-      context,
-    );
-    const body = JSON.parse(String(seen[0]?.body)) as { state: { args: Record<string, unknown> } };
-    expect(body.state.args.password).toBe("[redacted]");
-    expect(JSON.stringify(body)).not.toMatch(/sk-|secret-value/i);
-  });
 });

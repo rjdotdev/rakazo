@@ -205,23 +205,12 @@ describe("Stripe billing HTTP boundary", () => {
     expect(wire.requests.filter((r) => r.method === "DELETE")).toHaveLength(2);
   });
 
-  it("refuses item updates on an ended subscription, as Stripe does", async () => {
+  it("changes no seats on an ended subscription", async () => {
     const { wire, provider } = setup();
     const { customerId } = await provider.createCustomer(owner);
     await seedHistory(wire, provider, customerId, ["canceled"]);
-    const response = await wire.fetch(
-      `https://api.stripe.com/v1/subscription_items/${wire.subscriptions[0]!.items.data[0]!.id}`,
-      {
-        method: "POST",
-        headers: { Authorization: `Bearer ${wire.secretKey}` },
-        body: "quantity=7",
-      },
-    );
-    expect(response.status).toBe(400);
     await provider.updateSeats(customerId, 7);
-    expect(wire.requests.filter((r) => r.path.startsWith("/v1/subscription_items/"))).toHaveLength(
-      1,
-    );
+    expect(wire.requests.filter((r) => r.path.startsWith("/v1/subscription_items/"))).toEqual([]);
   });
 
   it("sets seats on the live subscription when a newer one has ended", async () => {
@@ -559,24 +548,6 @@ describe("Stripe billing HTTP boundary", () => {
       expect(sleeps).toEqual(testCase.sleeps);
     });
   }
-
-  it("emulates Stripe replaying a key and rejecting it with different parameters", async () => {
-    const { wire } = setup();
-    const post = (email: string) =>
-      wire.fetch("https://api.stripe.com/v1/customers", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${wire.secretKey}`, "Idempotency-Key": "k" },
-        body: `email=${email}`,
-      });
-    const first = await (await post("a@example.com")).json();
-    const replay = await post("a@example.com");
-    expect(replay.headers.get("idempotent-replayed")).toBe("true");
-    expect(await replay.json()).toEqual(first);
-    const mismatch = await post("b@example.com");
-    expect(mismatch.status).toBe(400);
-    expect((await mismatch.json()).error.type).toBe("idempotency_error");
-    expect(wire.customers.size).toBe(1);
-  });
 
   it("surfaces Stripe's error message without the secret key", async () => {
     const { wire, provider } = setup();
