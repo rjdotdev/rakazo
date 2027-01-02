@@ -1,6 +1,11 @@
 import { SandboxMemoryFullError } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
-import { damageRecovery, failedProvision, failedReplacementState } from "./computer-recovery.js";
+import {
+  damageRecovery,
+  failedProvision,
+  failedReplacementState,
+  needsWorkspaceRestore,
+} from "./computer-recovery.js";
 
 const ref = { id: "machine", botId: "bot", providerRef: "machine", kind: "fake" };
 const existing = { ...ref, state: "running", restorePending: false };
@@ -25,6 +30,19 @@ describe("computer recovery transitions", () => {
     const saved = { autoRecoveredAt, homeRevisionAt: new Date(11) };
     expect(damageRecovery(saved, ref)).toBe("stop");
     expect(damageRecovery(saved, { ...ref, fresh: true })).toBe("destroy");
+  });
+
+  it.each([
+    { when: "the same machine came back", restores: false },
+    { when: "the machine is fresh", started: { fresh: true }, restores: true },
+    { when: "a restore is pending", stored: { restorePending: true }, restores: true },
+    { when: "no machine was stored", stored: { providerRef: null }, restores: true },
+    { when: "another machine came back", started: { providerRef: "other" }, restores: true },
+    { when: "another provider started it", started: { kind: "other" }, restores: true },
+  ])("restores the saved workspace: $restores when $when", ({ stored, started, restores }) => {
+    expect(needsWorkspaceRestore({ ...existing, ...stored }, { ...ref, ...started })).toBe(
+      restores,
+    );
   });
 
   it("keeps control fenced when stopping a damaged reconnect fails", () => {

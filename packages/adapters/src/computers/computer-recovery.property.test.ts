@@ -6,7 +6,6 @@ import {
   damageRecovery,
   failedProvision,
   failedReplacementState,
-  needsWorkspaceRestore,
   provisionRollback,
 } from "./computer-recovery.js";
 
@@ -118,22 +117,6 @@ describe("computer recovery invariants (property)", () => {
           }
         },
       ),
-      { seed: SEED, numRuns: RUNS },
-    );
-  });
-
-  it("needsWorkspaceRestore is true iff fresh, pending, or mismatched", () => {
-    fc.assert(
-      fc.property(existingArb, refArb, (existing, ref) => {
-        const restore = needsWorkspaceRestore(existing, ref);
-        const expected =
-          existing.restorePending ||
-          ref.fresh === true ||
-          !existing.providerRef ||
-          existing.providerRef !== ref.providerRef ||
-          existing.kind !== ref.kind;
-        expect(restore).toBe(expected);
-      }),
       { seed: SEED, numRuns: RUNS },
     );
   });

@@ -122,9 +122,9 @@ describe("sandbox idle", () => {
     expect(harness.events.notify).not.toHaveBeenCalled();
   });
 
-  it("defaults to ten minutes when SANDBOX_IDLE_MS is unset", () => {
+  it("sleeps idle computers after the default timeout when SANDBOX_IDLE_MS is unset", () => {
     expect(computerIdleSleepEnabled()).toBe(true);
-    expect(sandboxIdleMs()).toBe(10 * 60 * 1000);
+    expect(sandboxIdleMs()).toBe(DEFAULT_SANDBOX_IDLE_MS);
   });
 
   it.each(["0", " \t0\n"])("disables idle sleep for %j", async (value) => {
