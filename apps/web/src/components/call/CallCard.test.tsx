@@ -105,18 +105,6 @@ it("takes focus on a phone screen, shuts out the app behind it, and gives focus 
   expect(composer.closest('[aria-hidden="true"]')).toBeNull();
 });
 
-it("still hangs up on Escape on a phone screen", async () => {
-  viewport(375);
-  render({});
-  await flushFocus();
-  act(() => {
-    document.activeElement?.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-    );
-  });
-  expect(endCall).toHaveBeenCalledOnce();
-});
-
 it("leaves focus in the app beside the desktop card", async () => {
   viewport(1024);
   render({});

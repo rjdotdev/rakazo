@@ -33,9 +33,7 @@ function suffixTrieCopies(code: string): number {
   return copies;
 }
 
-async function bundleTldts(
-  dedupe: boolean,
-): Promise<{ code: string; outfile: string; root: string }> {
+async function bundleTldts(): Promise<{ code: string; outfile: string; root: string }> {
   const root = await mkdtemp(path.join(tmpdir(), "tldts-trie-"));
   const outfile = path.join(root, "dist/bundle.js");
   const entry = path.join(root, "entry.js");
@@ -51,7 +49,7 @@ export function run(host, options) {
     configFile: false,
     root,
     logLevel: "silent",
-    plugins: dedupe ? [dedupeTldtsTrie()] : [],
+    plugins: [dedupeTldtsTrie()],
     build: {
       // Library mode keeps `run` exported. An app build drops it, so the trie check
       // would only see the module's side effects.
@@ -117,7 +115,7 @@ describe("tldts suffix trie literal", () => {
 
 describe("tldts suffix trie", () => {
   it("stays one copy in the client bundle and still splits private suffixes", async () => {
-    const bundled = await bundleTldts(true);
+    const bundled = await bundleTldts();
     try {
       expect(suffixTrieCopies(bundled.code)).toBe(1);
       const mod = (await import(pathToFileURL(bundled.outfile).href)) as {
@@ -133,15 +131,6 @@ describe("tldts suffix trie", () => {
       });
       expect(mod.run("https://alice.github.io/a", options).domain).toBe("alice.github.io");
       expect(mod.run("https://attacker.github.io/", options).domain).toBe("attacker.github.io");
-    } finally {
-      await rm(bundled.root, { recursive: true });
-    }
-  });
-
-  it("is copied at every charCodeAt call when the trie stays a const string", async () => {
-    const bundled = await bundleTldts(false);
-    try {
-      expect(suffixTrieCopies(bundled.code)).toBe(3);
     } finally {
       await rm(bundled.root, { recursive: true });
     }

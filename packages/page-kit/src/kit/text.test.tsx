@@ -284,12 +284,18 @@ describe("TableOfContents", () => {
     const target = document.body.appendChild(document.createElement("section"));
     target.id = "p2";
     target.scrollIntoView = vi.fn();
-    const host = mount(<TableOfContents items={items.slice(0, 5)} title="Contents" />);
+    const nested = items
+      .slice(0, 5)
+      .map((item, index) => ({ ...item, depth: Math.max(0, index - 2) }));
+    const host = mount(<TableOfContents items={nested} title="Contents" />);
     expect(host.querySelector("nav")!.getAttribute("aria-label")).toBe("Contents");
     expect(host.querySelector('a[aria-current="location"]')!.textContent).toBe("Part 1");
-    expect(host.querySelector<HTMLAnchorElement>('a[href="#p5"]')!.style.paddingInlineStart).toBe(
-      "22px",
-    );
+    const indent = (id: string) =>
+      Number.parseFloat(
+        host.querySelector<HTMLAnchorElement>(`a[href="#${id}"]`)!.style.paddingInlineStart,
+      ) || 0;
+    expect(indent("p4")).toBeGreaterThan(0);
+    expect(indent("p5")).toBeGreaterThan(indent("p4"));
     act(() => host.querySelector<HTMLAnchorElement>('a[href="#p2"]')!.click());
     expect(target.scrollIntoView).toHaveBeenCalledOnce();
     target.remove();

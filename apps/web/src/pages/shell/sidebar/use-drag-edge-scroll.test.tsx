@@ -21,8 +21,8 @@ describe("dragEdgeScrollVelocity", () => {
     expect(bottomOuter).toBeGreaterThan(0);
     expect(bottomInner).toBeGreaterThan(0);
     expect(bottomOuter).toBeGreaterThan(bottomInner);
-    expect(topOuter).toBe(-720);
-    expect(bottomOuter).toBe(720);
+    expect(bottomOuter).toBe(-topOuter);
+    expect(bottomInner).toBe(-topInner);
   });
 
   it("shrinks the hot zone on a short container", () => {

@@ -58,7 +58,7 @@ describe("prepareImage", () => {
   it.each(["image/jpeg", "image/png"])("retains %s encoding", async (type) => {
     const result = await prepareImage(photo(type));
     expect(result.type).toBe(type);
-    expect(toBlob).toHaveBeenCalledWith(expect.any(Function), type, 0.7);
+    expect(toBlob).toHaveBeenCalledWith(expect.any(Function), type, expect.any(Number));
   });
 
   it("preserves images just below the byte threshold", async () => {

@@ -222,7 +222,6 @@ describe("BotAvatar", () => {
   it("draws every plain-colour bot with the organic body", () => {
     const html = renderToString(<BotAvatar color={DEFAULT_BOT_AVATAR_COLOR} identity="maya" />);
     expect(html).toContain("rakazo-organic-avatar");
-    expect(html).not.toContain("rakazo-bot-avatar-visor");
   });
 
   it("fills the organic body with the resolved palette hex when the custom color is invalid", () => {

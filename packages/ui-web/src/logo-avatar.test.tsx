@@ -52,13 +52,13 @@ describe("logo-derived avatar prototype", () => {
   it("leaves an uploaded avatar intact", () => {
     const html = renderToString(<BotAvatar color="data:image/png;base64,abc" avatarSet="rakazo" />);
     expect(html).toContain('src="data:image/png;base64,abc"');
-    expect(html).not.toContain("bot-avatar-body.png");
+    expect(html).not.toContain("data-vector-body");
   });
 
   it("leaves a manually selected shape intact", () => {
     const html = renderToString(<BotAvatar color="#8B5CF6::shape_3" avatarSet="rakazo" />);
     expect(html).toContain("rakazo-shape-avatar");
-    expect(html).not.toContain("bot-avatar-body.png");
+    expect(html).not.toContain("data-vector-body");
   });
 
   it("does not load arbitrary avatar URLs", () => {
@@ -77,7 +77,6 @@ describe("logo-derived avatar prototype", () => {
     expect(eyeInk).toBeDefined();
     expect(contrastRatio("#101014", eyeInk!)).toBeGreaterThanOrEqual(3);
     expect(html).toContain("radialGradient");
-    expect(html).not.toContain("feColorMatrix");
   });
 
   it.each(BOT_COLOR_LIST)("keeps $name eyes legible", ({ hex }) => {

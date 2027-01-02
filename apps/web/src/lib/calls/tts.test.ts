@@ -414,6 +414,7 @@ describe("Speaker", () => {
 
     (releaseFirst as unknown as () => void)();
     await expect(first).resolves.toBeUndefined();
+    expect(speaker.substitutedVoice).toBe("Serena");
   });
 
   it("unlocks from a tap while other speech is still preparing, but never over a playing clip", async () => {

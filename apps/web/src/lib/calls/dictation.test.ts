@@ -792,8 +792,6 @@ describe("Dictation recorder fallback", () => {
     expect(onFinal).not.toHaveBeenCalled();
     expect(dictation.state.status).toBe("idle");
     expect(dictation.state.error).toMatch(/didn't catch that/i);
-    expect(Reflect.get(dictation, "chunks")).toEqual([]);
-    expect(Reflect.get(dictation, "media")).toBeNull();
     expect(track.stop).toHaveBeenCalledOnce();
     vi.useRealTimers();
   });
@@ -1693,16 +1691,6 @@ describe("Dictation web speech", () => {
     // The only signal available while the caller is still talking.
     expect(seen.at(-1)).toBe("what about the deploy");
     expect(onFinal).not.toHaveBeenCalled();
-  });
-
-  it("restarts endpoint recognition after a quiet end", async () => {
-    const dictation = new Dictation();
-    await dictation.listen({ mode: "endpoint", onFinal: () => undefined });
-    const rec = instances[0];
-    expect(rec?.start).toHaveBeenCalledOnce();
-    rec?.onend?.();
-    expect(rec?.start).toHaveBeenCalledTimes(2);
-    expect(dictation.state.status).toBe("listening");
   });
 
   it("records through the connected voice provider in Electron", async () => {

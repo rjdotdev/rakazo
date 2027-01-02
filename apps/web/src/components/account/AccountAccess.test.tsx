@@ -311,7 +311,8 @@ it.each(["google", "apple"])(
     await render();
     await click("Delete");
     expect(deleteButton().disabled).toBe(true);
-    expect(host.textContent).not.toContain("Continue with Provider");
+    expect(host.textContent).not.toContain("Continue with Google");
+    expect(host.textContent).not.toContain("Sign in again");
     expect(authClient.signIn.social).not.toHaveBeenCalled();
     expect(requestAccountDeletionCode).not.toHaveBeenCalled();
   },

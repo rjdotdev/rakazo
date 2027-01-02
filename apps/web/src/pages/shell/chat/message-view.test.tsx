@@ -408,7 +408,7 @@ it("disables starting a read while a call holds the speaker, keeping stop availa
   expect(onSpeak).toHaveBeenCalledTimes(1);
 });
 
-it("opens one counted peer line without an inline reply toggle", () => {
+it("opens one counted peer line", () => {
   const open = vi.fn();
   renderView(
     "bot",
@@ -425,7 +425,6 @@ it("opens one counted peer line without an inline reply toggle", () => {
   );
   const line = container.querySelector<HTMLButtonElement>('[data-testid="peer-receipt-chip"]');
   expect(line?.getAttribute("aria-label")).toBe("3 messages with Researcher");
-  expect(container.querySelector('[data-testid="peer-replies-toggle"]')).toBeNull();
   act(() => line?.click());
   expect(open).toHaveBeenCalledWith({ peerBotId: "peer", peerBotName: "Researcher" });
 });

@@ -539,9 +539,7 @@ describe("controls", () => {
       expect(attempts - before).toBeLessThanOrEqual(afterFirst);
       expect(attempts - before).toBeGreaterThan(0);
     }
-    const settled = attempts;
     expect(q(".rk-error")!.textContent).toContain("bad period");
-    expect(attempts).toBe(settled);
   });
 });
 

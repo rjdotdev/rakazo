@@ -16,7 +16,10 @@ const IMPORT_FILES = [
   "use-agent-import-source.ts",
 ];
 /** Import strings that live in shared files. */
-const SHARED_IMPORT_STRINGS = ["Import an agent"];
+const SHARED_IMPORT_STRINGS = [
+  "Import an agent",
+  "{provider} rejected the API key. Check your connection settings.",
+];
 
 const localesDir = new URL("../../../../../packages/i18n/locales/", import.meta.url);
 const catalog = (locale: string) =>
@@ -71,6 +74,8 @@ describe("agent import translations", () => {
       const texts = new Map(catalog(locale).map((entry) => [entry.id, entry.text]));
       const blank = ids.filter((id) => !texts.get(id));
       expect(blank, locale).toEqual([]);
+      const english = ids.filter((id) => id.endsWith(".") && texts.get(id) === id);
+      expect(english, locale).toEqual([]);
     }
   });
 });

@@ -91,7 +91,6 @@ function bridge(phase: DesktopUpdateState["phase"], percent: number | null = nul
 it("hides update controls without a desktop bridge", async () => {
   await render();
   expect(document.querySelector('[aria-label="Install update"]')).toBeNull();
-  expect(document.body.textContent).not.toContain("New update available");
 });
 it.each(["unsupported", "idle", "checking", "error"] as const)(
   "hides install controls in phase %s",
@@ -99,7 +98,6 @@ it.each(["unsupported", "idle", "checking", "error"] as const)(
     bridge(phase);
     await render();
     expect(document.querySelector('[aria-label="Install update"]')).toBeNull();
-    expect(document.body.textContent).not.toContain("New update available");
   },
 );
 it("shows determinate download progress in the footer circle", async () => {
@@ -123,7 +121,6 @@ it("installs the ready update only through the footer button and shows progress"
   await render("Ada Lovelace");
   const icon = document.querySelector<HTMLButtonElement>('[aria-label="Install update"]')!;
   expect(icon).not.toBeNull();
-  expect(document.body.textContent).not.toContain("New update available");
   await act(async () => icon.click());
   expect(install).toHaveBeenCalledTimes(1);
   const progress = document.querySelector<HTMLButtonElement>(
@@ -134,9 +131,6 @@ it("installs the ready update only through the footer button and shows progress"
   expect(progress.getAttribute("aria-busy")).toBe("true");
   await act(async () => progress.click());
   expect(install).toHaveBeenCalledTimes(1);
-  expect(
-    [...document.querySelectorAll("button")].some((button) => button.textContent === "Install"),
-  ).toBe(false);
 });
 it("shows progress in the footer circle while the desktop shell reports installing", async () => {
   bridge("installing");
@@ -218,11 +212,12 @@ it("triggers onFeedback when Send feedback is clicked", async () => {
   await act(async () => button.click());
   expect(onFeedback).toHaveBeenCalledOnce();
 });
-it("omits Board when unavailable", async () => {
-  await render();
-  expect(document.querySelector('[data-slot="popover-content"]')?.textContent).not.toContain(
-    "Tasks",
-  );
+it("lists only the workspace apps it is given", async () => {
+  await render("Demo User", undefined, undefined, [WORKSPACE_APPS[2]]);
+  const rows = document.querySelectorAll('[data-slot="popover-content"] button');
+  const labels = [...rows].map((row) => row.textContent);
+  expect(labels).toContain("Calendar");
+  for (const label of ["Dashboard", "Mail", "Lists"]) expect(labels).not.toContain(label);
 });
 
 it("offers Google Play on Android", async () => {

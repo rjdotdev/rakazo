@@ -48,7 +48,9 @@ describe("asset archive pruning", () => {
     const builds = Array.from({ length: ASSET_ARCHIVE_MAX_BUILDS + 3 }, (_, index) =>
       build(`b${index}`, NOW - index * 60_000),
     );
-    expect(planAssetPrune(builds, [], "b0", NOW).builds).toEqual(["b20", "b21", "b22"]);
+    expect(planAssetPrune(builds, [], "b0", NOW).builds).toEqual(
+      builds.slice(ASSET_ARCHIVE_MAX_BUILDS).map(({ id }) => id),
+    );
   });
 });
 

@@ -481,12 +481,7 @@ describe("shared role editor", () => {
     await act(async () => option?.click());
     await act(async () => finish());
     // Mini stays the main model and is not added a second time as a fallback.
-    for (const [patch] of api.setRole.mock.calls) {
-      expect(patch.primary?.modelId ?? "mini").toBe("mini");
-      expect(
-        patch.backups?.filter((entry: { modelId: string }) => entry.modelId === "mini") ?? [],
-      ).toHaveLength(0);
-    }
+    expect(rows()).toEqual(["MiniOpenRouter", "ChatOpenRouter", "Jev 1.14OpenRouter"]);
   });
   it("replaces a fallback in place without duplicating it", async () => {
     saved = { primary: chat, backups: [jev] };

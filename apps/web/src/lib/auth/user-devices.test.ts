@@ -17,7 +17,7 @@ it("reads and validates computers through the browser transport", async () => {
 it("bounds browser list responses", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => new Response(" ".repeat(64 * 1024 + 1))),
+    vi.fn(async () => new Response(JSON.stringify({ devices: [] }) + " ".repeat(64 * 1024))),
   );
   await expect(listUserDevices()).rejects.toThrow("Could not load");
 });

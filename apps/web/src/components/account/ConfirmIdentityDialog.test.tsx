@@ -229,7 +229,7 @@ it.each(["google", "apple"])(
     );
     await act(async () => root.render(<Reveal action={needsConfirmationOnce()} />));
     await act(async () => button("Reveal").click());
-    expect(button("Continue with Provider")).toBeUndefined();
+    expect(button("Sign in again")).toBeUndefined();
     expect(button("Email me a code")).toBeUndefined();
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
   },

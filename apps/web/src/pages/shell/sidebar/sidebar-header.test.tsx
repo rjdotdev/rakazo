@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { DARWIN_WINDOW_CONTROLS_WIDTH_PX } from "../../../lib/platform/desktop";
 import { SidebarHeader } from "./sidebar-header";
 
 vi.mock("../../../components/IconTooltip", () => ({
@@ -57,7 +58,7 @@ function renderHeader(mini = false) {
 it.each([
   ["in a browser", undefined],
   ["with a native Windows frame", { platform: "win32", nativeWindowFrame: true } as RakazoDesktop],
-] as const)("uses the compact header %s", (_surface, desktop) => {
+] as const)("draws no window controls in the header %s", (_surface, desktop) => {
   window.rakazoDesktop = desktop;
   const header = renderHeader();
   const leadingActions = header.firstElementChild!;
@@ -65,29 +66,29 @@ it.each([
   expect(leadingActions.firstElementChild?.getAttribute("aria-label")).toBe("Minimize bots");
 
   const miniHeader = renderHeader(true);
-  expect(miniHeader.classList).toContain("pt-0.5");
-  expect(miniHeader.classList).not.toContain("pt-5");
+  expect(miniHeader.querySelector('div.app-drag[aria-hidden="true"]')).toBeNull();
+  expect(miniHeader.querySelector('[aria-label="Close"]')).toBeNull();
 });
 
 it("clears the macOS traffic lights with the rail disabled", () => {
   window.rakazoDesktop = { platform: "darwin" } as RakazoDesktop;
-  const header = renderHeader();
-  const spacer = header.querySelector<HTMLDivElement>('div.app-drag[aria-hidden="true"]');
-  expect(spacer?.style.width).toBe("72px");
-
-  expect(renderHeader(true).classList).toContain("pt-5");
+  for (const mini of [false, true]) {
+    const spacer = renderHeader(mini).querySelector<HTMLDivElement>(
+      'div.app-drag[aria-hidden="true"]',
+    );
+    expect(spacer?.style.width).toBe(`${DARWIN_WINDOW_CONTROLS_WIDTH_PX}px`);
+  }
 });
 
 it("shows frameless Linux controls with the rail disabled", () => {
   window.rakazoDesktop = { platform: "linux" } as RakazoDesktop;
-  const header = renderHeader();
-  const chrome = header.querySelector("div.app-drag");
-  const buttons = [...(chrome?.querySelectorAll("button") ?? [])];
-  expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
-    "Close",
-    "Minimize",
-    "Fullscreen",
-  ]);
-
-  expect(renderHeader(true).classList).toContain("pt-5");
+  for (const mini of [false, true]) {
+    const chrome = renderHeader(mini).querySelector("div.app-drag");
+    const buttons = [...(chrome?.querySelectorAll("button") ?? [])];
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Close",
+      "Minimize",
+      "Fullscreen",
+    ]);
+  }
 });

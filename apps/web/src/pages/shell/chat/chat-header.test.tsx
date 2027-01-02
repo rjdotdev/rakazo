@@ -11,6 +11,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { DARWIN_WINDOW_CONTROLS_WIDTH_PX } from "../../../lib/platform/desktop";
 
 const billing = vi.hoisted(() => ({ status: null as Partial<BillingStatus> | null }));
 const writeText = vi.hoisted(() => vi.fn(async () => undefined));
@@ -92,7 +93,7 @@ it("clears the macOS traffic lights beside Open navigation on a narrow desktop w
   window.rakazoDesktop = { platform: "darwin" } as never;
   renderHeader();
   const spacer = container.querySelector<HTMLElement>('[aria-hidden="true"].app-drag');
-  expect(spacer?.style.width).toBe("72px");
+  expect(spacer?.style.width).toBe(`${DARWIN_WINDOW_CONTROLS_WIDTH_PX}px`);
 
   delete window.rakazoDesktop;
   renderHeader();

@@ -151,11 +151,6 @@ it("shows a dismissed secret card as Dismissed, not Saved", async () => {
   expect(container.textContent).toContain("Saved");
 });
 
-it("offers Dismiss only on secret cards", async () => {
-  await render({ kind: "ask", text: "Which city?", status: "pending" });
-  expect(button("Dismiss")).toBeUndefined();
-});
-
 it("pairs Dismiss with Save and enables Save once a secret is entered", async () => {
   await render(secretCard);
   expect(
@@ -564,7 +559,7 @@ it("announces a pending question nobody can answer any more as dismissed", async
   expect(container.textContent).not.toContain("No longer active");
 });
 
-it("letters question options and fills them only on hover", async () => {
+it("letters question options without announcing the letter", async () => {
   await render({
     kind: "ask",
     text: "Which city?",

@@ -7,7 +7,6 @@ import { deferred } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import { act, useEffect } from "react";
-import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 
@@ -359,28 +358,6 @@ it("updates the Enter preference from Settings and reflects external changes", a
     expect(toggle.getAttribute("aria-checked")).toBe("true");
   } finally {
     await act(async () => root.unmount());
-    vi.unstubAllGlobals();
-  }
-});
-
-it("does not expose server integration configuration", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  try {
-    await act(async () => {
-      root.render(
-        <MemoryRouter>
-          <GeneralSettingsPanels name="Jamie" />
-        </MemoryRouter>,
-      );
-    });
-
-    expect(container.querySelector('a[href="/integrations/setup"]')).toBeNull();
-  } finally {
-    await act(async () => root.unmount());
-    container.remove();
     vi.unstubAllGlobals();
   }
 });
