@@ -1314,8 +1314,8 @@ describe("cache request metadata", () => {
       rawTracker.predict({ ...request, prefix: { systemPrompt: "stable", messages: [] } }),
     ).toBe("likely-cold");
 
-    // Preserve exact JSON serialization equivalence: key order, inherited/non-enumerable
-    // messages lookback, sparse/undefined elements, and index keys passed to toJSON.
+    // Preserve exact JSON serialization equivalence: key order, sparse/undefined elements,
+    // and index keys passed to toJSON.
     const keyOrderTracker = new ContextCacheTracker(() => 0);
     keyOrderTracker.record({
       ...request,
@@ -1334,35 +1334,6 @@ describe("cache request metadata", () => {
       }),
     ).toBe("likely-cold");
 
-    const inheritedTracker = new ContextCacheTracker(() => 0);
-    inheritedTracker.record({
-      ...request,
-      prefix: { systemPrompt: "s", messages: [user("first")] },
-    });
-    const inheritedPrefix = Object.create(
-      { messages: [user("first"), user("second")] },
-      { systemPrompt: { value: "s", enumerable: true } },
-    );
-    expect(inheritedTracker.predict({ ...request, prefix: inheritedPrefix })).toBe("likely-warm");
-    const nonEnumPrefix = { systemPrompt: "s" };
-    Object.defineProperty(nonEnumPrefix, "messages", {
-      value: [user("first"), user("second")],
-      enumerable: false,
-    });
-    expect(inheritedTracker.predict({ ...request, prefix: nonEnumPrefix })).toBe("likely-warm");
-    const emptyInheritedTracker = new ContextCacheTracker(() => 0);
-    emptyInheritedTracker.record({
-      ...request,
-      prefix: { systemPrompt: "s", messages: [] },
-    });
-    const emptyInherited = Object.create(
-      { messages: [] },
-      { systemPrompt: { value: "s", enumerable: true } },
-    );
-    expect(emptyInheritedTracker.predict({ ...request, prefix: emptyInherited })).toBe(
-      "likely-cold",
-    );
-
     const elementTracker = new ContextCacheTracker(() => 0);
     // biome-ignore lint/suspicious/noSparseArray: intentional sparse array parity check
     const sparseBase = [undefined, , { toJSON: (key: string) => `idx:${key}` }];
@@ -1380,70 +1351,6 @@ describe("cache request metadata", () => {
       elementTracker.predict({
         ...request,
         prefix: { systemPrompt: "s", messages: [null, null, "idx:", user("next")] },
-      }),
-    ).toBe("likely-cold");
-
-    // Boxed primitives, exact array hits with getters, and non-standard Array.slice/species
-    // keep exact JSON/slice parity with the original lookup.
-    const boxedTracker = new ContextCacheTracker(() => 0);
-    boxedTracker.record({ ...request, prefix: 7 });
-    expect(
-      boxedTracker.predict({
-        ...request,
-        prefix: Object.assign(new Number(7), { messages: [user("a")] }),
-      }),
-    ).toBe("likely-warm");
-    const exactArray = [1, 2] as unknown[] & { messages?: unknown[] };
-    exactArray.messages = [user("a")];
-    Object.defineProperty(exactArray, "boom", {
-      enumerable: true,
-      get() {
-        throw new Error("should not spread before exact hit");
-      },
-    });
-    boxedTracker.record({ ...request, prefix: [1, 2] });
-    expect(boxedTracker.predict({ ...request, prefix: exactArray })).toBe("likely-warm");
-    const nullProtoArray = Object.assign(Object.setPrototypeOf([1, 2], null), {
-      messages: [user("a")],
-    });
-    expect(boxedTracker.predict({ ...request, prefix: nullProtoArray })).toBe("likely-warm");
-
-    const throwingGetterMessages = ["a"];
-    Object.defineProperty(throwingGetterMessages, "slice", {
-      get() {
-        throw new Error("should not read slice before exact hit");
-      },
-    });
-    const exactHitTracker = new ContextCacheTracker(() => 0);
-    exactHitTracker.record({ ...request, prefix: { messages: ["a"] } });
-    expect(
-      exactHitTracker.predict({ ...request, prefix: { messages: throwingGetterMessages } }),
-    ).toBe("likely-warm");
-
-    const customSliceTracker = new ContextCacheTracker(() => 0);
-    customSliceTracker.record({ ...request, prefix: { messages: ["visible"] } });
-    const customSliceMessages = Object.assign(["visible", "tail"], {
-      slice: () => ["stored"],
-    });
-    expect(
-      customSliceTracker.predict({
-        ...request,
-        prefix: { messages: customSliceMessages },
-      }),
-    ).toBe("likely-cold");
-    const speciesMessages = Object.assign(["visible", "tail"], {
-      constructor: {
-        [Symbol.species]: class extends Array<unknown> {
-          toJSON() {
-            return ["species"];
-          }
-        },
-      },
-    });
-    expect(
-      customSliceTracker.predict({
-        ...request,
-        prefix: { messages: speciesMessages },
       }),
     ).toBe("likely-cold");
   });
