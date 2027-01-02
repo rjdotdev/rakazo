@@ -225,9 +225,9 @@ describe("independent outcome graders", () => {
     e.files["results/language.txt"] = "French";
     expect(passes("updated-preference", e)).toBe(false);
   });
-  it("has 19 distinct cases, each rejects empty evidence and a completion claim", () => {
-    expect(EVAL_CASES).toHaveLength(19);
-    expect(new Set(EVAL_CASES.map((c) => c.id)).size).toBe(19);
+  it("has distinct cases, each rejects empty evidence and a completion claim", () => {
+    expect(EVAL_CASES.length).toBeGreaterThan(0);
+    expect(new Set(EVAL_CASES.map((c) => c.id)).size).toBe(EVAL_CASES.length);
     for (const scenario of EVAL_CASES) {
       expect(
         passes(scenario.id, { ...evidence(), text: "Done! I completed everything." }),

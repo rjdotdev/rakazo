@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it } from "vitest";
+import { EVAL_CASES } from "./cases.js";
 
 it("lists eval cases without importing a generated database client or runtime adapters", () => {
   const guard = `
@@ -28,8 +29,8 @@ it("lists eval cases without importing a generated database client or runtime ad
     ],
     { encoding: "utf8", timeout: 20_000 },
   );
-  expect(output).toContain("workspace-memory-isolation:");
-  expect(output.trim().split("\n")).toHaveLength(19);
+  const listed = output.trim().split("\n");
+  expect(listed.map((line) => line.split(": ")[0])).toEqual(EVAL_CASES.map(({ id }) => id));
 });
 
 it("plans one trial per case and strategy by default and records why it did not run", async () => {
