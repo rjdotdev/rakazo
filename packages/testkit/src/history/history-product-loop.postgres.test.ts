@@ -95,9 +95,19 @@ describe.skipIf(!enabled)("product history diagnostic loop", () => {
           usage: syntheticUsage,
           expect(request) {
             expect(JSON.stringify(request.messages)).toContain("Read the Aurora diagnostic chain");
-            // Only the history guidance names this search result field.
+            // Each rule stops a wrong answer about the past, and no other offline test notices
+            // one missing.
             const system = request.messages.find((message) => message.role === "system");
-            expect(JSON.stringify(system)).toContain("nextSearch");
+            for (const rule of [
+              "start with the project name alone or one distinctive word",
+              "Empty narrower queries do not exhaust the broader topic query’s matches.",
+              "Do not search for what the visible conversation, the current message or memory already state",
+              "before saying something was never said or did not happen",
+              "Do not claim evidence is unavailable while that broader search still has an unexplored cursor.",
+              "If the requested fact remains absent, say so briefly without volunteering adjacent facts.",
+              "If multiple projects match and none is selected, ask which project before giving candidate facts.",
+            ])
+              expect(JSON.stringify(system)).toContain(rule);
             expect(
               request.tools?.some((tool) => tool.function.name === "CRM_READ_DIAGNOSTIC"),
             ).toBe(true);
