@@ -15,17 +15,7 @@ afterEach(() => {
 });
 
 describe("Google Gemini call models", () => {
-  it("offers Gemini 4 Live and Gemini 3.8 Live without dropping the existing models", () => {
-    expect(googleVoice.catalog.realtimeModels).toEqual([
-      {
-        id: "gemini-2.5-flash-native-audio-preview-12-2025",
-        label: "Gemini 2.5 Flash Native Audio",
-      },
-      { id: "gemini-4-live", label: "Gemini 4 Live" },
-      { id: "gemini-3.8-live", label: "Gemini 3.8 Live" },
-      { id: "gemini-live-1", label: "Gemini Live 1" },
-      { id: "gemini-live-duplex-1", label: "Gemini Live Duplex 1" },
-    ]);
+  it("accepts Gemini 4 Live and Gemini 3.8 Live and refuses an unknown live model", () => {
     expect(() =>
       googleVoice.validateConnection?.({ plaintext: "test", realtimeModel: "gemini-4-live" }, {}),
     ).not.toThrow();

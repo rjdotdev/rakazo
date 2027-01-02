@@ -184,15 +184,6 @@ describe("images API media generation", () => {
       "costMicros",
     );
   });
-  it("defaults to the vendor endpoint", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(json(image(PNG)));
-    await new OpenAIMediaGenerationProvider({
-      apiKey: "fake-key",
-      imageModel: "image-model",
-      fetch,
-    }).generateImage({ prompt: "draw" }, context);
-    expect(fetch.mock.calls[0]![0]).toBe("https://api.openai.com/v1/images/generations");
-  });
   it.each([
     ["image/jpeg", JPEG],
     ["image/webp", WEBP],

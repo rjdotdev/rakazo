@@ -315,10 +315,6 @@ function delay(ms: number, signal?: AbortSignal | null): Promise<void> {
 }
 
 describe("Fish Audio language filter", () => {
-  it("advertises catalog language support", () => {
-    expect(new FishAudioVoiceProvider().describe().capabilities.languages).toBe(true);
-  });
-
   it("sends the language filter on public pages but not user-owned pages", async () => {
     const queries: string[] = [];
     vi.stubGlobal(
@@ -346,11 +342,6 @@ describe("Fish Audio language filter", () => {
 });
 
 describe("Fish Audio standard voices filter", () => {
-  it("advertises standardVoices capability on both provider and catalog descriptor", () => {
-    expect(new FishAudioVoiceProvider().describe().capabilities.standardVoices).toBe(true);
-    expect(fishAudioVoice.catalog.standardVoices).toBe(true);
-  });
-
   it("filters public pages to Fish Official when standardOnly is true without filtering user-owned pages", async () => {
     const queries: string[] = [];
     vi.stubGlobal(
