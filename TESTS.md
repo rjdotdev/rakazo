@@ -44,16 +44,16 @@ For example, a test for a configurable input limit should use the configured lim
 
 ## Avoid unnecessary assertions
 
-| Avoid testing | Reason |
-|---|---|
-| Configuration values against hard-coded literals | Configuration changes intentionally. |
-| Reference data against duplicated datasets | This merely restates the source data. |
-| Internal structures, method names or source code contents | Refactoring should preserve behavioural tests. |
-| Markup, CSS classes or presentation details | Visual changes should not break unrelated tests. |
-| Literal user-facing messages | Wording and translations can change independently of behaviour. |
-| Mocked return values alone | This validates the mock itself. |
-| Duplicated application formulas | Shared defects may remain undetected. |
-| Standard language, framework or dependency behaviour | These are generally covered by their maintainers. |
+| Avoid testing                                             | Reason                                                          |
+| --------------------------------------------------------- | --------------------------------------------------------------- |
+| Configuration values against hard-coded literals          | Configuration changes intentionally.                            |
+| Reference data against duplicated datasets                | This merely restates the source data.                           |
+| Internal structures, method names or source code contents | Refactoring should preserve behavioural tests.                  |
+| Markup, CSS classes or presentation details               | Visual changes should not break unrelated tests.                |
+| Literal user-facing messages                              | Wording and translations can change independently of behaviour. |
+| Mocked return values alone                                | This validates the mock itself.                                 |
+| Duplicated application formulas                           | Shared defects may remain undetected.                           |
+| Standard language, framework or dependency behaviour      | These are generally covered by their maintainers.               |
 
 These assertions are appropriate when the tested value or structure forms part of an intentional contract, such as an API schema, database constraint, accessibility requirement or public interface.
 
