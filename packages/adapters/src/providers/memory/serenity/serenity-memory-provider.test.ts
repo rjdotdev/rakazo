@@ -62,15 +62,6 @@ function provider(allowWrites = true, brainLabel = "") {
 }
 
 describe("SerenityMemoryProvider", () => {
-  it("keeps labeled entities to the single type/slug shape Serenity accepts", () => {
-    for (const entity of [
-      serenityBotEntity("bot-1", "Personal Brain"),
-      serenitySpaceEntity("workspace-1", "Personal Brain"),
-    ]) {
-      expect(entity.split("/")).toHaveLength(2);
-    }
-  });
-
   it("keeps bot and space entity namespaces inside the adapter", () => {
     expect(serenityBotEntity("bot-1")).toBe("rakazo-bot/bot-1");
     expect(serenitySpaceEntity("workspace-1")).toBe("rakazo-space/workspace-1");

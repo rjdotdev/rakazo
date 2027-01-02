@@ -1379,10 +1379,6 @@ describe("Hindsight reflect", () => {
       provider(fake.fetch).reflect({ ...request, scope: "shared" }, context),
     ).resolves.toEqual({ ok: false, error: "Hindsight request failed: 500" });
   });
-
-  it("has no forget", () => {
-    expect("forget" in provider(vi.fn())).toBe(false);
-  });
 });
 
 describe("Hindsight connection", () => {

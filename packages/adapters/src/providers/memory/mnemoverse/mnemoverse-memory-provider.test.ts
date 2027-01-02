@@ -493,7 +493,7 @@ describe("Mnemoverse forget", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("reports an unknown id and a blank id as failures", async () => {
+  it("refuses a blank id without calling the server", async () => {
     const { calls } = mnemoverse();
     expect((await forget("  ")).ok).toBe(false);
     expect(calls).toHaveLength(0);
