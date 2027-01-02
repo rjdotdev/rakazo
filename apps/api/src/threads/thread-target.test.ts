@@ -180,7 +180,6 @@ describe("reaction messages", () => {
       }),
     });
     expect(tx.run.create).not.toHaveBeenCalled();
-    expect(tx.run.create).not.toHaveBeenCalled();
     expect(tx.message.findFirst).toHaveBeenCalledWith({
       where: { id: "parent", threadId: "thread-1" },
       select: { id: true, seq: true, role: true, botId: true, runId: true },
@@ -2224,7 +2223,6 @@ describe("sendThreadMessage", () => {
       data: { blocks: [expect.objectContaining({ status: "answered", answer: "Paris" })] },
     });
     expect(tx.run.create).not.toHaveBeenCalled();
-    expect(tx.run.create).not.toHaveBeenCalled();
     expect(tx.event.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         type: "thread.message.created",
@@ -2463,7 +2461,6 @@ describe("sendThreadMessage", () => {
     expect(tx.steeringMessage.create).toHaveBeenCalledWith({
       data: { messageId: "msg-1", botId: "bot-1", userId: "user-1", runId: null },
     });
-    expect(tx.run.create).not.toHaveBeenCalled();
     expect(tx.run.create).not.toHaveBeenCalled();
     expect(tx.message.update).toHaveBeenCalledWith({
       where: { id: "msg-1" },
@@ -2841,7 +2838,6 @@ describe("sendThreadMessage", () => {
       expect(tx.steeringMessage.create).toHaveBeenCalledWith({
         data: { messageId: "msg-1", botId: "bot-1", userId: "user-1", runId: null },
       });
-      expect(tx.run.create).not.toHaveBeenCalled();
       expect(tx.run.create).not.toHaveBeenCalled();
       // Another member's run acts with their accounts; the message is never shown as part of it.
       if (owner === "user-1") {
@@ -3400,7 +3396,6 @@ describe("sendThreadMessage", () => {
     );
     expect(tx.steeringMessage.create).not.toHaveBeenCalled();
     expect(tx.run.create).not.toHaveBeenCalled();
-    expect(tx.run.create).not.toHaveBeenCalled();
     expect(enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ name: "run.continue", payload: { runId: "run-routine" } }),
     );
@@ -3515,7 +3510,6 @@ describe("sendThreadMessage", () => {
     );
     expect(tx.steeringMessage.create).not.toHaveBeenCalled();
     expect(tx.run.create).not.toHaveBeenCalled();
-    expect(tx.run.create).not.toHaveBeenCalled();
     expect(enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ name: "run.continue", payload: { runId: "run-webhook" } }),
     );
@@ -3619,7 +3613,6 @@ describe("sendThreadMessage", () => {
       data: { runId: "run-user" },
     });
     expect(tx.run.updateMany).not.toHaveBeenCalled();
-    expect(tx.run.create).not.toHaveBeenCalled();
     expect(tx.run.create).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
   });
@@ -3736,7 +3729,6 @@ describe("sendThreadMessage", () => {
       data: { messageId: "msg-1", botId: "bot-a", userId: "user-1", runId: "run-user" },
     });
     expect(tx.run.updateMany).not.toHaveBeenCalled();
-    expect(tx.run.create).not.toHaveBeenCalled();
     expect(tx.run.create).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
   });

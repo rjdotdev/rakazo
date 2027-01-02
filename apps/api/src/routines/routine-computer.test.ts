@@ -247,27 +247,25 @@ describe("Use my computer", () => {
     expect((await h.client.routines.list({ botId: "bot-1" }))[0]).not.toHaveProperty("useComputer");
   });
 
-  it.each<[string, Parameters<typeof harness>[0], string, boolean, string?]>([
-    ["another member's routine", { routineOwner: "user-2" }, "FORBIDDEN", false],
-    ["a routine on another member's bot", { botOwner: "user-2" }, "BAD_REQUEST", false],
-    ["an owner with no computer paired", { paired: false }, "BAD_REQUEST", false],
+  it.each<[string, Parameters<typeof harness>[0], string]>([
+    ["another member's routine", { routineOwner: "user-2" }, "FORBIDDEN"],
+    ["a routine on another member's bot", { botOwner: "user-2" }, "BAD_REQUEST"],
+    ["an owner with no computer paired", { paired: false }, "BAD_REQUEST"],
     [
       "a bot whose computer permission is disabled",
       { botDisabledBuiltinTools: ["user_computer_shell"] },
       "BAD_REQUEST",
-      false,
     ],
-    ["a routine in a group chat", { group: true }, "BAD_REQUEST", false],
-  ])("is refused for %s", async (_label, options, code, shownOff, prompt = "Check the backups") => {
+    ["a routine in a group chat", { group: true }, "BAD_REQUEST"],
+  ])("is refused for %s", async (_label, options, code) => {
+    const prompt = "Check the backups";
     const h = harness({ ...options, prompt });
     await expect(
       h.client.routines.update({ routineId: "routine-1", prompt, useComputer: true }),
     ).rejects.toMatchObject({ code });
     expect(h.saved).toEqual([]);
     const [view] = await h.client.routines.list({ botId: "bot-1" });
-    // Shown off where the owner could change the routine to allow it; otherwise not offered.
-    if (shownOff) expect(view?.useComputer).toBe(false);
-    else expect(view).not.toHaveProperty("useComputer");
+    expect(view).not.toHaveProperty("useComputer");
   });
 
   it("is never carried to a new routine or its copy", async () => {
