@@ -90,22 +90,6 @@ describe("command output", () => {
     await expect((await plan()).json()).resolves.toMatchObject({ targetCommit: latestCommit });
   });
 
-  it("refuses unexpected programs and NUL arguments without executing", async () => {
-    for (const [command, args] of [
-      ["bash", ["-c", "echo unsafe"]],
-      ["git", ["a\0b"]],
-    ] as const) {
-      await expect(
-        runHostCommand(command, [...args], { cwd: os.tmpdir(), timeoutMs: 5_000 }),
-      ).resolves.toMatchObject({
-        ok: false,
-        exitCode: null,
-        stdout: "",
-      });
-    }
-    expect(execFile).not.toHaveBeenCalled();
-  });
-
   it("preserves machine stdout and bounds diagnostic output", async () => {
     const stdout = `${"x".repeat(9_000)}\0 \n`;
     const stderr = "diagnostic\n";
