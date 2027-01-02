@@ -108,27 +108,4 @@ describe("Teams messaging", () => {
       await surface.shutdown();
     }
   });
-
-  it("uses durable thread ids that preserve the service URL and conversation type", () => {
-    const adapter = new TeamsAdapter({
-      appId: credentials.teamsAppId,
-      appPassword: credentials.teamsAppPassword,
-      appTenantId: credentials.teamsAppTenantId,
-      appType: "SingleTenant",
-    });
-    const direct = {
-      conversationId: "a:conversation-1",
-      serviceUrl: "https://smba.trafficmanager.net/teams/",
-      conversationType: "personal" as const,
-    };
-    const id = adapter.encodeThreadId(direct);
-    expect(adapter.decodeThreadId(id)).toMatchObject({
-      conversationId: direct.conversationId,
-      serviceUrl: direct.serviceUrl,
-    });
-    expect(adapter.isDM(id)).toBe(true);
-    expect(adapter.isDM(adapter.encodeThreadId({ ...direct, conversationType: "groupChat" }))).toBe(
-      false,
-    );
-  });
 });

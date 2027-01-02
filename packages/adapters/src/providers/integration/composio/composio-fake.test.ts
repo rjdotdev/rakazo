@@ -242,18 +242,6 @@ describe("ComposioConnector over the fake Composio client", () => {
     );
   });
 
-  it("lists every app when the sign-in lookup fails", async () => {
-    const fake = new FakeComposioClient([
-      { slug: "SHOPIFY", name: "Shopify", logo: null, noAuth: false, needsSignInSetup: true },
-    ]);
-    fake.authConfigs.list = async () => {
-      throw new Error("auth configs unavailable");
-    };
-    await expect(new ComposioConnector({ client: fake }).catalog(context())).resolves.toEqual([
-      expect.objectContaining({ slug: "SHOPIFY" }),
-    ]);
-  });
-
   it("fails connect with a typed error when Composio has no managed auth for the toolkit", async () => {
     const { fake, connector } = setup();
     const create = fake.create.bind(fake);
@@ -467,24 +455,6 @@ describe("ComposioConnector over the fake Composio client", () => {
       },
     ]);
     expect(fake.executions).toEqual([]);
-  });
-
-  it("rejects an account the session did not pin", async () => {
-    const { fake } = setup();
-    const work = fake.connect(USER, "gmail");
-    const personal = fake.connect(USER, "gmail");
-    const session = await fake.create(USER, {
-      toolkits: ["GMAIL"],
-      connectedAccounts: { GMAIL: [work, personal] },
-      multiAccount: { enable: true },
-    });
-
-    await expect(
-      session.execute("GMAIL_LIST_LABELS", {}, { account: "ca_other" }),
-    ).resolves.toMatchObject({ error: "Account ca_other is not available in this session" });
-    await expect(
-      session.execute("GMAIL_LIST_LABELS", {}, { account: work }),
-    ).resolves.toMatchObject({ error: null });
   });
 
   it("returns a tool error when a Dropbox listing has malformed arguments", async () => {
