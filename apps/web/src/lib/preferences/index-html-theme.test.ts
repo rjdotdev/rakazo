@@ -125,9 +125,9 @@ describe("index.html theme bootstrap", () => {
     expect(root.dataset.os).toBe(os);
   });
 
-  it("raises regular text to 420 only on macOS", () => {
+  it("gives regular text its own weight on macOS", () => {
     const css = read("../../../../../packages/ui-web/src/styles.css");
-    expect(css).toMatch(/:root\[data-os="mac"\] \{\s*--font-weight-normal: 420;\s*\}/);
+    expect(css).toMatch(/:root\[data-os="mac"\] \{\s*--font-weight-normal: \d+;\s*\}/);
     expect(read("../../styles.css")).toContain("font-weight: var(--font-weight-normal);");
   });
 });

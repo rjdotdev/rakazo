@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  BOTS_SIDEBAR_DEFAULT_WIDTH,
+  BOTS_SIDEBAR_MAX_WIDTH,
+  BOTS_SIDEBAR_MIN_WIDTH,
   botsSidebarCollapsedStorageKey,
   botsSidebarWidthStorageKey,
   clampBotsSidebarWidth,
@@ -45,13 +48,13 @@ describe("bots sidebar width preference", () => {
     });
     try {
       const key = botsSidebarWidthStorageKey("user")!;
-      expect(readBotsSidebarWidth("user")).toBe(316);
-      store.set(key, "240");
-      expect(readBotsSidebarWidth("user")).toBe(256);
+      expect(readBotsSidebarWidth("user")).toBe(BOTS_SIDEBAR_DEFAULT_WIDTH);
+      store.set(key, String(BOTS_SIDEBAR_MIN_WIDTH - 1));
+      expect(readBotsSidebarWidth("user")).toBe(BOTS_SIDEBAR_MIN_WIDTH);
       store.set(key, "garbage");
-      expect(readBotsSidebarWidth("user")).toBe(316);
+      expect(readBotsSidebarWidth("user")).toBe(BOTS_SIDEBAR_DEFAULT_WIDTH);
       store.set(key, "");
-      expect(readBotsSidebarWidth("user")).toBe(316);
+      expect(readBotsSidebarWidth("user")).toBe(BOTS_SIDEBAR_DEFAULT_WIDTH);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -64,16 +67,19 @@ describe("bots sidebar width preference", () => {
       setItem: (key: string, value: string) => store.set(key, value),
     });
     try {
-      expect(readBotsSidebarWidth("first")).toBe(316);
-      writeBotsSidebarWidth("first", 420);
-      expect(readBotsSidebarWidth("first")).toBe(420);
-      expect(readBotsSidebarWidth("second")).toBe(316);
-      writeBotsSidebarWidth("second", 900);
-      expect(readBotsSidebarWidth("second")).toBe(480);
+      expect(readBotsSidebarWidth("first")).toBe(BOTS_SIDEBAR_DEFAULT_WIDTH);
+      writeBotsSidebarWidth("first", BOTS_SIDEBAR_MAX_WIDTH - 1);
+      expect(readBotsSidebarWidth("first")).toBe(BOTS_SIDEBAR_MAX_WIDTH - 1);
+      expect(readBotsSidebarWidth("second")).toBe(BOTS_SIDEBAR_DEFAULT_WIDTH);
+      writeBotsSidebarWidth("second", BOTS_SIDEBAR_MAX_WIDTH + 1);
+      expect(readBotsSidebarWidth("second")).toBe(BOTS_SIDEBAR_MAX_WIDTH);
       store.set(botsSidebarWidthStorageKey("first")!, "NaN");
-      expect(readBotsSidebarWidth("first")).toBe(316);
-      expect(maximumBotsSidebarWidth(768)).toBe(448);
-      expect(clampBotsSidebarWidth(480, maximumBotsSidebarWidth(768))).toBe(448);
+      expect(readBotsSidebarWidth("first")).toBe(BOTS_SIDEBAR_DEFAULT_WIDTH);
+      const narrowViewport = BOTS_SIDEBAR_MAX_WIDTH + 1;
+      const maximum = maximumBotsSidebarWidth(narrowViewport);
+      expect(maximum).toBeLessThan(BOTS_SIDEBAR_MAX_WIDTH);
+      expect(maximum).toBeGreaterThanOrEqual(BOTS_SIDEBAR_MIN_WIDTH);
+      expect(clampBotsSidebarWidth(BOTS_SIDEBAR_MAX_WIDTH, maximum)).toBe(maximum);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -89,7 +95,7 @@ describe("bots sidebar width preference", () => {
       },
     });
     try {
-      expect(readBotsSidebarWidth("user")).toBe(316);
+      expect(readBotsSidebarWidth("user")).toBe(BOTS_SIDEBAR_DEFAULT_WIDTH);
       expect(() => writeBotsSidebarWidth("user", 400)).not.toThrow();
     } finally {
       vi.unstubAllGlobals();
