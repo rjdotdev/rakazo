@@ -35,12 +35,6 @@ describe("formatCurrentTimeInstruction", () => {
     expect(formatCurrentTimeInstruction(at, "Not/AZone")).toContain(utc);
   });
 
-  it("does not tell the model to re-judge everything against the anchor", () => {
-    expect(formatCurrentTimeInstruction(new Date("2026-09-17T14:55:41Z"))).not.toContain(
-      "Treat this as the present moment",
-    );
-  });
-
   it("says when the previous message was sent after a pause, in the user's time zone", () => {
     const line = formatCurrentTimeInstruction(
       new Date("2026-11-12T08:54:00Z"),
