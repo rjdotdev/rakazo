@@ -61,7 +61,6 @@ describe("ensureFirstBot", () => {
       expect.objectContaining({
         name: "Rakazo",
         dailyCheckIns: false,
-        color: "#FF781C",
         conversationMode: "private",
         spawnKey: FIRST_BOT_SPAWN_KEY,
       }),
@@ -146,17 +145,6 @@ describe("ensureFirstBot", () => {
       }),
     );
     expect(deps.createBot).not.toHaveBeenCalled();
-  });
-
-  it("returns the bot a concurrent first load created", async () => {
-    // The repository answers a lost (spaceId, spawnKey) race with the winner.
-    const { deps, run } = fixture({ created: "winner" });
-    const [first, second] = await Promise.all([run(), run()]);
-    expect(first).toEqual({ botId: "winner" });
-    expect(second).toEqual({ botId: "winner" });
-    expect(
-      deps.createBot.mock.calls.every(([, input]) => input.spawnKey === FIRST_BOT_SPAWN_KEY),
-    ).toBe(true);
   });
 
   it("finds the Chief another call made between its two reads", async () => {

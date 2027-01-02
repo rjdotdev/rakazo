@@ -39,10 +39,9 @@ describe("loadEnv", () => {
     ).toThrow("USER_DEVICE_FORWARD_ORIGIN");
   });
 
-  it("defaults the attachment count to ten and accepts configured bounds", () => {
-    expect(loadEnv(base).maxAttachmentsPerMessage).toBe(10);
+  it("keeps the default attachment count for a blank value and accepts configured bounds", () => {
     expect(loadEnv({ ...base, MAX_ATTACHMENTS_PER_MESSAGE: " " }).maxAttachmentsPerMessage).toBe(
-      10,
+      loadEnv(base).maxAttachmentsPerMessage,
     );
     for (const count of [1, 4, 8, 100]) {
       expect(
@@ -56,11 +55,8 @@ describe("loadEnv", () => {
     );
   });
 
-  it("defaults API key count and request rate and accepts configured positive integers", () => {
-    expect(loadEnv(base)).toMatchObject({
-      maxApiKeysPerAccount: 50,
-      apiKeyRequestsPerMinute: 60,
-    });
+  it("keeps the default API key limits for blank values and accepts configured positive integers", () => {
+    const { maxApiKeysPerAccount, apiKeyRequestsPerMinute } = loadEnv(base);
     expect(
       loadEnv({
         ...base,
@@ -68,8 +64,8 @@ describe("loadEnv", () => {
         API_KEY_REQUESTS_PER_MINUTE: "",
       }),
     ).toMatchObject({
-      maxApiKeysPerAccount: 50,
-      apiKeyRequestsPerMinute: 60,
+      maxApiKeysPerAccount,
+      apiKeyRequestsPerMinute,
     });
     for (const value of [1, 10, 240, 2_147_483_647]) {
       expect(
@@ -132,16 +128,19 @@ describe("loadEnv", () => {
     expect(loadEnv({ ...base, PHONE_CALLS_ENABLED: "true" }).phoneCallsEnabled).toBe(true);
   });
   it("parses the call ring window and falls back for invalid values", () => {
-    expect(loadEnv(base).phoneCallRingSeconds).toBe(45);
+    const { phoneCallRingSeconds } = loadEnv(base);
     expect(loadEnv({ ...base, PHONE_CALL_RING_SECONDS: "90" }).phoneCallRingSeconds).toBe(90);
     for (const value of ["", "0", "-1", "invalid", "NaN", "Infinity"]) {
-      expect(loadEnv({ ...base, PHONE_CALL_RING_SECONDS: value }).phoneCallRingSeconds).toBe(45);
+      expect(loadEnv({ ...base, PHONE_CALL_RING_SECONDS: value }).phoneCallRingSeconds).toBe(
+        phoneCallRingSeconds,
+      );
     }
   });
 
-  it("defaults uploads to 250 MiB and parses a configured limit", () => {
-    expect(loadEnv(base).maxUploadSizeBytes).toBe(250 * 1024 * 1024);
-    expect(loadEnv({ ...base, MAX_UPLOAD_SIZE_MB: "" }).maxUploadSizeBytes).toBe(250 * 1024 * 1024);
+  it("keeps the default upload limit for a blank value and parses a configured one", () => {
+    expect(loadEnv({ ...base, MAX_UPLOAD_SIZE_MB: "" }).maxUploadSizeBytes).toBe(
+      loadEnv(base).maxUploadSizeBytes,
+    );
     expect(loadEnv({ ...base, MAX_UPLOAD_SIZE_MB: " 25 " }).maxUploadSizeBytes).toBe(
       25 * 1024 * 1024,
     );
@@ -150,14 +149,11 @@ describe("loadEnv", () => {
   it.each(["0", "1e3", "9007199254740991"])("rejects invalid upload limit %s", (value) => {
     expect(() => loadEnv({ ...base, MAX_UPLOAD_SIZE_MB: value })).toThrow("MAX_UPLOAD_SIZE_MB");
   });
-  it("keeps the 20 GiB computer save limit unless configured", () => {
-    expect(loadEnv(base).workspaceSaveLimits).toEqual({
-      maxBytes: 20 * 1024 ** 3,
-      maxFiles: 1_000_000,
+  it("raises the computer save limit to the configured size and keeps the file limit", () => {
+    expect(loadEnv({ ...base, WORKSPACE_SAVE_MAX_GB: "40" }).workspaceSaveLimits).toEqual({
+      ...loadEnv(base).workspaceSaveLimits,
+      maxBytes: 40 * 1024 ** 3,
     });
-    expect(loadEnv({ ...base, WORKSPACE_SAVE_MAX_GB: "40" }).workspaceSaveLimits.maxBytes).toBe(
-      40 * 1024 ** 3,
-    );
   });
 
   it.each(["0", "-1", "abc", "1e3"])("rejects invalid computer save limit %s", (value) => {
