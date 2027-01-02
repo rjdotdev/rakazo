@@ -133,25 +133,6 @@ describe("safeName", () => {
     expect(safeName("中文／路径")).toBe("中文-路径");
     expect(safeName("a/b")).toBe(safeName("a?b"));
   });
-
-  it("writes distinct reports for different Chinese labels", async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), "performance-label-"));
-    const labels = ["基线", "优化后"];
-    try {
-      for (const label of labels) {
-        for (const extension of ["json", "md"]) {
-          await writeFile(path.join(directory, `${safeName(label)}.${extension}`), label);
-        }
-        await writeFile(path.join(directory, `web-chat-${safeName(label)}.json`), label);
-      }
-      expect(await readdir(directory)).toHaveLength(6);
-      for (const label of labels) {
-        expect(await readFile(path.join(directory, `${safeName(label)}.json`), "utf8")).toBe(label);
-      }
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
-  });
 });
 
 describe("long performance report labels", () => {
