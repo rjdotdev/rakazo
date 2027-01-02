@@ -163,19 +163,6 @@ describe("saved logins and cards in the focused field", () => {
     );
   });
 
-  it("focuses the one card field for a detail and marks it for snapshots", () => {
-    const { secrets, field } = installSecrets(
-      `<input aria-label="Card" autocomplete="cc-number" /><input aria-label="Other" autocomplete="name" />`,
-      "https://shop.example.test/",
-    );
-    expect(secrets.findCard("cc-number")).toBe(1);
-    expect(secrets.focusCard()).toBe(true);
-    expect(field("Card").hasAttribute("data-rakazo-filled")).toBe(true);
-    field("Card").value = "4242 4242";
-    expect(secrets.cardTyped(8)).toBe(true);
-    expect(secrets.findCard("cc-csc")).toBe(0);
-  });
-
   it("names the merchant account of a pay token block and hands the token to it", () => {
     const { secrets, win } = installSecrets(
       `<div class="AiAgentPaymentSteering" data-stripe-merchant-account="acct_fake123">

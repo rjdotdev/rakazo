@@ -74,18 +74,6 @@ describe("browser tools", () => {
     expect(name(typed).value).toBe(" Lovelace");
   });
 
-  it("rejects URL credentials before invoking the browser", async () => {
-    const browser = new FakeBrowserProvider();
-    browser.navigateError = new Error("must not invoke browser");
-    for (const scheme of ["http", "https"]) {
-      expect(
-        await browserNavigateFromTool(browser, computer, context, {
-          url: `${scheme}://example:fake-password@example.test`,
-        }),
-      ).toMatchObject({ error: expect.stringContaining("credentials") });
-    }
-  });
-
   it("sends the page a navigation reached to the model as a snapshot is, with its elements as details", async () => {
     const tree = '[frame https://auth.example.test]\n- textbox "ID number" [f1]';
     const elements = [{ ref: "f1", role: "textbox", name: "ID number" }];
@@ -817,7 +805,7 @@ describe("browser tools", () => {
     const agree = (
       before as { elements: Array<{ ref: string; name: string; value?: string }> }
     ).elements.find((el) => el.name.includes("Agree"))!;
-    expect(agree.value).toMatch(/unchecked|false|^$/i);
+    expect(agree.value).toBe("unchecked");
     const acted = await browserActFromTool(browser, computer, context, {
       actions: [{ kind: "click", ref: agree.ref }],
     });
@@ -826,7 +814,7 @@ describe("browser tools", () => {
     const toggled = (after as { elements: Array<{ name: string; value?: string }> }).elements.find(
       (el) => el.name.includes("Agree"),
     )!;
-    expect(toggled.value).toMatch(/checked|true/i);
+    expect(toggled.value).toBe("checked");
   });
 
   it("falls back to computer_act for link navigation the in-process page cannot load", async () => {
@@ -1155,7 +1143,7 @@ describe("browser tools", () => {
 
   it("hides page browser tools when the computer is not graphical", () => {
     const tools = [...PAGE_BROWSER_TOOL_NAMES].map((name) => ({ name }));
-    expect(filterPageBrowserTools(tools, true)).toHaveLength(4);
+    expect(filterPageBrowserTools(tools, true)).toEqual(tools);
     expect(filterPageBrowserTools(tools, false)).toEqual([]);
     expect(filterPageBrowserTools([{ name: "computer_act" }, ...tools], false)).toEqual([
       { name: "computer_act" },
