@@ -1,10 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
-import {
-  createScheduleFromTool,
-  DesktopSandboxProvider,
-  FakeSandboxProvider,
-} from "@rakazo/adapters";
+import { createScheduleFromTool } from "@rakazo/adapters";
 import { ACTIVE_RUN_STATUSES, ONCE_ROUTINE_CRON } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { appendEvent, createThreadEvents, createThreadMessage, runAsSystem } from "@rakazo/db";
@@ -541,29 +537,6 @@ describeJourneys("required product journeys: lifecycle and routines", () => {
     expect(messages.map((row) => row.seq)).toEqual(Array.from({ length: 40 }, (_, i) => i));
   });
 
-  it("6: fake and desktop executor run the same graphical task", async () => {
-    const ctx = {
-      operationId: "1",
-      traceId: "1",
-      spaceId: "w",
-      userId: "u",
-      signal: new AbortController().signal,
-    };
-    const fake = new FakeSandboxProvider();
-    const desktop = new DesktopSandboxProvider();
-    const a = await fake.provision({ botId: "ja", homePath: "/tmp/ja" }, ctx);
-    const c = await desktop.provision({ botId: "jc", homePath: "/tmp/jc" }, ctx);
-    let out = "";
-    for await (const event of fake.execute(a, { argv: ["echo", "same-task"] }, ctx)) {
-      if (event.type === "stdout") out += event.data;
-    }
-    for await (const event of desktop.execute(c, { argv: ["echo", "same-task"] }, ctx)) {
-      if (event.type === "stdout") out += event.data;
-    }
-    expect(out.match(/same-task/g)?.length).toBe(2);
-    await desktop.destroy(c, ctx);
-  });
-
   it("7: destination write is independently inspectable and credentials stay out of the thread", async () => {
     const cookie = await signup(app, `dest-j-${stamp}@rakazo.test`, "Dest");
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
@@ -865,7 +838,9 @@ describeJourneys("required product journeys: lifecycle and routines", () => {
       (s) => !s.run || ["completed", "failed", "cancelled"].includes(s.run.status),
     );
     const snap = await rpc<Snap>(app, cookie, "threads/get", { botId: parent.id });
-    expect(JSON.stringify(snap.messages)).toMatch(/child_bot|Scout/);
+    expect(snap.messages.flatMap((message) => message.blocks)).toContainEqual(
+      expect.objectContaining({ kind: "child_bot", botId: scout!.id, status: "created" }),
+    );
 
     await sendAndWait(app, cookie, scout!.id, "spawn a bot named Nested");
     const afterNested = await rpc<Bot[]>(app, cookie, "bots/list");

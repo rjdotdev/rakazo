@@ -828,6 +828,13 @@ describeIntegration("agent import", () => {
     expect(me).toEqual([]);
   });
 
+  /** The secret behind the account's only model connection. */
+  async function connectedSecretId(cookie: string) {
+    const { userId } = await rpc<{ userId: string }>(app, cookie, "me", {});
+    const credential = await db.userModelCredential.findFirstOrThrow({ where: { userId } });
+    return credential.secretId;
+  }
+
   it("never replaces a key connected after the import checked it", async () => {
     const cookie = await signup(app, `import-key-race-${stamp}@rakazo.test`, "Key Race User");
     const files = [
@@ -840,12 +847,14 @@ describeIntegration("agent import", () => {
     });
     expect(plan.apiKeys.map((item) => item.provider)).toEqual(["openrouter"]);
     // The user connects OpenRouter by hand while the import is checking its key.
+    let manualSecretId = "";
     keyCheck.during = async () => {
       keyCheck.during = null;
       await rpc(app, cookie, "models/connect", {
         provider: "openrouter",
         apiKey: "placeholder-manual-key",
       });
+      manualSecretId = await connectedSecretId(cookie);
     };
     const bot = await rpc<Bot>(app, cookie, "bots/importCreate", {
       files,
@@ -863,7 +872,7 @@ describeIntegration("agent import", () => {
       select: { spaceId: true, userId: true },
     });
     const credentials = await db.userModelCredential.findMany({ where: { userId: owner.userId } });
-    expect(credentials).toHaveLength(1);
+    expect(credentials.map((credential) => credential.secretId)).toEqual([manualSecretId]);
     expect(await db.secret.count({ where: { userId: owner.userId, kind: "model" } })).toBe(1);
   });
 
@@ -883,6 +892,7 @@ describeIntegration("agent import", () => {
       provider: "openrouter",
       apiKey: "placeholder-manual-key",
     });
+    const manualSecretId = await connectedSecretId(cookie);
     const bot = await rpc<Bot>(app, cookie, "bots/importCreate", {
       files,
       includeSecrets: true,
@@ -899,7 +909,7 @@ describeIntegration("agent import", () => {
       select: { userId: true },
     });
     const credentials = await db.userModelCredential.findMany({ where: { userId: owner.userId } });
-    expect(credentials).toHaveLength(1);
+    expect(credentials.map((credential) => credential.secretId)).toEqual([manualSecretId]);
     expect(await db.secret.count({ where: { userId: owner.userId, kind: "model" } })).toBe(1);
     // A repeated id is refused even when its provider is connected.
     const repeated = await raw(app, cookie, "bots/importCreate", {

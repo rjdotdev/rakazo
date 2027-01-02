@@ -733,7 +733,7 @@ describeJourneys("required product journeys", () => {
     expect(screenOf(researcherScreen.url)).toBe(researcher.id);
   });
 
-  it("3: disconnect and reconnect from a cursor reconstructs the thread", async () => {
+  it("3: reading a thread again returns the same messages in order", async () => {
     const cookie = await signup(app, `cursor-j-${stamp}@rakazo.test`, "Cursor");
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
@@ -754,7 +754,7 @@ describeJourneys("required product journeys", () => {
     );
     expect(snap.messages.some((m) => JSON.stringify(m.blocks).includes("reconnect-ok"))).toBe(true);
     const again = await rpc<Snap>(app, cookie, "threads/get", { botId: bot.id });
-    expect(again.messages.length).toBe(snap.messages.length);
+    expect(again.messages.map((m) => m.id)).toEqual(snap.messages.map((m) => m.id));
   });
 
   it("4: takeover login then resume without exposing credentials", async () => {

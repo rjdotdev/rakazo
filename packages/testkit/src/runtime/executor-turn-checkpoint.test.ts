@@ -1173,8 +1173,9 @@ describe("executor paused transcript", () => {
       await state.executor.continueRun(state.run.id, "fixture-worker");
       model.assertComplete();
       expect(state.pauseRunForInput).toHaveBeenCalledOnce();
-      expect(state.effects.find((effect) => effect.kind === "scratchpad_add")?.status).not.toBe(
-        "intended",
+      // The fixture has no scratchpad table, so the approved call is taken up but cannot finish.
+      expect(state.effects.find((effect) => effect.kind === "scratchpad_add")?.status).toBe(
+        "executing",
       );
       expect(state.finalizeRun).toHaveBeenCalledWith(
         expect.objectContaining({ outcome: "completed" }),
