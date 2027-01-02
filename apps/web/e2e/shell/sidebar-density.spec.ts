@@ -47,9 +47,11 @@ test("compact bot sidebar hides previews and preserves roster status accessibly"
   await expect(previewRow.locator("[data-roster-preview]")).toHaveCSS("text-overflow", "ellipsis");
   await expect(previewRow).toHaveAttribute("data-roster-unread", "true");
   await expect(previewRow).toHaveAccessibleName(/Compact Sample.*unread/i);
+  await expect(previewRow.locator("[data-roster-unread-dot]")).toBeVisible();
   await rpc(page, "threads/markRead", { botId: previewBot.id });
   await page.reload();
   await expect(previewRow).not.toHaveAttribute("data-roster-unread", "true");
+  await expect(previewRow.locator("[data-roster-unread-dot]")).toHaveCount(0);
   await rpc(page, "threads/markUnread", { botId: previewBot.id });
   await page.reload();
   await expect(previewRow).toHaveAttribute("data-roster-unread", "true");
