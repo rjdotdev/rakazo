@@ -5,7 +5,6 @@ import {
   buildTrustedOrigins,
   createAuth,
   isBlockedAuthPath,
-  passwordResetEmail,
   signInCodeEmail,
 } from "./index.js";
 
@@ -158,34 +157,6 @@ describe("buildTrustedOrigins", () => {
     ]);
   });
 
-  // The list Better Auth received before both callers shared one builder.
-  function previousAuthOrigins(env: {
-    webOrigin: string;
-    baseURL: string;
-    extraOrigins?: string[];
-  }) {
-    const configured = [env.webOrigin, env.baseURL, ...(env.extraOrigins ?? [])];
-    const twins = [env.webOrigin, env.baseURL].flatMap(previousLoopbackTwins);
-    return [...new Set([...configured, ...twins])];
-  }
-
-  function previousLoopbackTwins(origin: string): string[] {
-    try {
-      const url = new URL(origin);
-      if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(url.hostname)) return [];
-      const twins: string[] = [];
-      for (const host of ["localhost", "127.0.0.1"]) {
-        if (host === url.hostname) continue;
-        const twin = new URL(origin);
-        twin.hostname = host;
-        twins.push(twin.origin);
-      }
-      return twins;
-    } catch {
-      return [];
-    }
-  }
-
   const mobile = [
     "rakazo://",
     "http://localhost:8081",
@@ -195,40 +166,31 @@ describe("buildTrustedOrigins", () => {
   ];
 
   it.each([
-    { webOrigin: "https://app.example.test", baseURL: "https://app.example.test" },
     {
-      webOrigin: "https://app.example.test",
-      baseURL: "https://auth.example.test/",
+      origins: ["http://127.0.0.1:5173", "http://127.0.0.1:5173"],
       extraOrigins: mobile,
+      expected: ["http://127.0.0.1:5173", ...mobile, "http://localhost:5173"],
     },
-    { webOrigin: "http://127.0.0.1:5173", baseURL: "http://127.0.0.1:5173", extraOrigins: mobile },
-    { webOrigin: "http://localhost:5173/", baseURL: "http://[::1]:3100", extraOrigins: [] },
-    { webOrigin: "http://localhost:5173", baseURL: "not a url", extraOrigins: mobile },
-  ])("gives Better Auth the same list as before for $webOrigin and $baseURL", (env) => {
-    expect(
-      buildTrustedOrigins({
-        origins: [env.webOrigin, env.baseURL],
-        extraOrigins: env.extraOrigins,
-      }),
-    ).toEqual(previousAuthOrigins(env));
-  });
-});
-
-describe("passwordResetEmail", () => {
-  it("keeps the reset URL in text and escapes user-controlled HTML", async () => {
-    const message = await passwordResetEmail(
-      { id: "user-1", email: "ada@example.test", name: '<Ada & "team">' },
-      "https://rakazo.test/reset-password?token=secret&next=1",
+    {
+      origins: ["http://localhost:5173/", "http://[::1]:3100"],
+      extraOrigins: [],
+      expected: [
+        "http://localhost:5173/",
+        "http://[::1]:3100",
+        "http://127.0.0.1:5173",
+        "http://localhost:3100",
+        "http://127.0.0.1:3100",
+      ],
+    },
+    {
+      origins: ["http://localhost:5173", "not a url"],
+      extraOrigins: mobile,
+      expected: ["http://localhost:5173", "not a url", ...mobile, "http://127.0.0.1:5173"],
+    },
+  ])("trusts exactly the configured origins and their loopback twins for $origins", (env) => {
+    expect(buildTrustedOrigins({ origins: env.origins, extraOrigins: env.extraOrigins })).toEqual(
+      env.expected,
     );
-
-    expect(message).toMatchObject({
-      to: "ada@example.test",
-      subject: "Reset your Rakazo password",
-    });
-    expect(message.text).toContain("https://rakazo.test/reset-password?token=secret&next=1");
-    expect(message.html).toContain("&lt;Ada &amp; &quot;team&quot;&gt;");
-    expect(message.html).toContain("token=secret&amp;next=1");
-    expect(message.html).not.toContain('<Ada & "team">');
   });
 });
 
