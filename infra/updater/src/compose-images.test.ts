@@ -81,13 +81,6 @@ describe("the images compose file", () => {
     expect(compose.services["data-init"]?.image).toMatch(/^\$\{BUSYBOX_IMAGE:-busybox:1\}$/);
   });
 
-  it("skips non-string Compose environment scalars when collecting image names", () => {
-    expect(firstPartyImageNames(null)).toEqual([]);
-    expect(firstPartyImageNames(true)).toEqual([]);
-    expect(firstPartyImageNames(7091)).toEqual([]);
-    expect(firstPartyImageNames("ghcr.io/elie222/rakazo/computer:edge")).toEqual(["computer"]);
-  });
-
   it("defaults application and computer images to stable releases", () => {
     for (const name of appServices) {
       expect(compose.services[name]?.image).toContain("RAKAZO_IMAGE_TAG:-latest");

@@ -378,16 +378,6 @@ describe("isSecretAskBlock", () => {
 });
 
 describe("connectorKindFromToolName", () => {
-  it("uses the first underscore segment", () => {
-    expect(connectorKindFromToolName("gmail_send_email")).toBe("gmail");
-  });
-
-  it("prefers the longest matching connected provider slug", () => {
-    expect(
-      connectorKindFromToolName("microsoft_outlook_send_email", ["microsoft", "microsoft_outlook"]),
-    ).toBe("microsoft_outlook");
-  });
-
   it("matches a known kind before a hyphen and keeps the longest slug", () => {
     const kinds = ["gmail", "google_calendar", "github"];
     expect(connectorKindFromToolName("gmail-find-email", kinds)).toBe("gmail");

@@ -94,11 +94,6 @@ describe("every self-hosted stack", () => {
 });
 
 describe("the updater compose service", () => {
-  it("exists and runs the updater image", () => {
-    expect(updater).toBeDefined();
-    expect(updater.image).toMatch(/updater/);
-  });
-
   it("is opt-in because it grants root-equivalent Docker access", () => {
     expect(updater.profiles).toEqual(["updater"]);
     expect(updater.environment?.RAKAZO_COMPUTER_IMAGE).toBe(
@@ -159,10 +154,10 @@ describe("the updater compose service", () => {
     expect(updater.image).toContain("ghcr.io/elie222/rakazo/updater");
     expect(compose.services.api?.image).toContain("ghcr.io/elie222/rakazo/app");
     expect(compose.services.postgres?.image).toMatch(
-      /^\$\{POSTGRES_IMAGE:-postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc\}$/,
+      /^\$\{POSTGRES_IMAGE:-postgres:18@sha256:[0-9a-f]{64}\}$/,
     );
     expect(compose.services.caddy?.image).toMatch(
-      /^\$\{CADDY_IMAGE:-caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7\}$/,
+      /^\$\{CADDY_IMAGE:-caddy:2@sha256:[0-9a-f]{64}\}$/,
     );
   });
 

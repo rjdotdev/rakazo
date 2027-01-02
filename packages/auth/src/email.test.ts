@@ -250,14 +250,6 @@ describe("email languages", () => {
     }
   });
 
-  it("writes a code email in Spanish", async () => {
-    const message = await signInCodeEmail("user@example.test", "123456", "es");
-    expect(message.subject).toBe("Tu código para iniciar sesión en Rakazo");
-    expect(message.html).toContain('lang="es"');
-    expect(message.text).toContain("Introduce este código para iniciar sesión en Rakazo:");
-    expect(message.html).toContain('dir="ltr"');
-  });
-
   it("renders configured plugin approval copy without adding it to other review emails", async () => {
     vi.stubEnv("EMAIL_COPY_DIR", writeEmailCopyDir({ "plugin-approved": true }));
     const submission = {

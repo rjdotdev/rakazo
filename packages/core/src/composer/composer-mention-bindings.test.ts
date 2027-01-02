@@ -367,7 +367,6 @@ describe("two-step mention delete", () => {
 
   it.each([
     ["plain text", "@Bob nd @Bob ", { start: 6, end: 6 }],
-    ["the character after the space", "@Bob nd @Bob ", { start: 6, end: 6 }],
     ["an insertion", "@Bob and @Bobx ", { start: 13, end: 13 }],
   ] as [string, string, ComposerMentionRange][])("ignores %s", (_label, next, before) => {
     expect(

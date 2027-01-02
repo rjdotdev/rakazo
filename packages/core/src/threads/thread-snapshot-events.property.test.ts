@@ -274,8 +274,8 @@ function runLifecycles(runs: readonly RunSetup[], steps: readonly LifecycleStep[
 }
 
 describe("reduceThreadSnapshot properties", () => {
-  it("gives the same result for the same event without changing the snapshot it was given", () => {
-    fc.assert(
+  it("gives the same result for the same event without changing the snapshot it was given", async () => {
+    await fc.assert(
       fc.property(reachedSnapshot, anyEvent, (snapshot, event) => {
         const frozen = deepFreeze(structuredClone(snapshot));
         const applied = deepFreeze(next(frozen, event));
@@ -288,8 +288,8 @@ describe("reduceThreadSnapshot properties", () => {
     );
   });
 
-  it("applies any numbered event twice with the same result as once", () => {
-    fc.assert(
+  it("applies any numbered event twice with the same result as once", async () => {
+    await fc.assert(
       fc.property(reachedSnapshot, anyEvent, (snapshot, event) => {
         const applied = next(snapshot, event);
         const once = reduceThreadSnapshot(snapshot, applied);
@@ -299,8 +299,8 @@ describe("reduceThreadSnapshot properties", () => {
     );
   });
 
-  it("moves the cursor to each newer event and ignores one the snapshot already covers", () => {
-    fc.assert(
+  it("moves the cursor to each newer event and ignores one the snapshot already covers", async () => {
+    await fc.assert(
       fc.property(
         baseSnapshot,
         fc.array(fc.tuple(anyEvent, fc.option(fc.nat(15), { nil: undefined })), { maxLength: 20 }),
@@ -324,8 +324,8 @@ describe("reduceThreadSnapshot properties", () => {
     );
   });
 
-  it("never holds two messages with the same id", () => {
-    fc.assert(
+  it("never holds two messages with the same id", async () => {
+    await fc.assert(
       fc.property(reachedSnapshot, (snapshot) => {
         const ids = snapshot.messages.map((message) => message.id);
         expect(ids).toEqual([...new Set(ids)]);
@@ -334,8 +334,8 @@ describe("reduceThreadSnapshot properties", () => {
     );
   });
 
-  it("keeps an ended run ended, whichever events of its thread arrive late, twice or out of order", () => {
-    fc.assert(
+  it("keeps an ended run ended, whichever events of its thread arrive late, twice or out of order", async () => {
+    await fc.assert(
       fc.property(
         reachedSnapshot,
         fc.array(anyEvent, { minLength: 1, maxLength: 12 }),
@@ -363,8 +363,8 @@ describe("reduceThreadSnapshot properties", () => {
     );
   });
 
-  it("shows every run in the state its own events last reported, however runs interleave", () => {
-    fc.assert(
+  it("shows every run in the state its own events last reported, however runs interleave", async () => {
+    await fc.assert(
       fc.property(
         baseSnapshot,
         runSetup,
@@ -415,8 +415,8 @@ const page = fc
   });
 
 describe("mergeThreadSnapshot properties", () => {
-  it("never moves a thread's cursor backward", () => {
-    fc.assert(
+  it("never moves a thread's cursor backward", async () => {
+    await fc.assert(
       fc.property(page, page, fc.boolean(), (previous, refreshed, keepHistory) => {
         const merged = mergeThreadSnapshot(previous, refreshed, keepHistory);
         expect(merged.cursor ?? -1).toBe(Math.max(previous.cursor ?? -1, refreshed.cursor ?? -1));
@@ -425,8 +425,8 @@ describe("mergeThreadSnapshot properties", () => {
     );
   });
 
-  it("applies the same refresh twice with the same result as once", () => {
-    fc.assert(
+  it("applies the same refresh twice with the same result as once", async () => {
+    await fc.assert(
       fc.property(page, page, fc.boolean(), (previous, refreshed, keepHistory) => {
         const once = mergeThreadSnapshot(previous, refreshed, keepHistory);
         expect(mergeThreadSnapshot(once, refreshed, keepHistory)).toEqual(once);
@@ -439,8 +439,8 @@ describe("mergeThreadSnapshot properties", () => {
 });
 
 describe("group headline and late-wait properties", () => {
-  it("never resurrects a failed run or drifts from groupRunHeadline on out-of-order wait events", () => {
-    fc.assert(
+  it("never resurrects a failed run or drifts from groupRunHeadline on out-of-order wait events", async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.oneof(runStarted, runWaiting, runEnded), { minLength: 1, maxLength: 20 }),
         (events) => {

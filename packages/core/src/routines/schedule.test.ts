@@ -919,8 +919,8 @@ describe("cron preset properties", () => {
     )
     .map(([freq, { n, unit }, time]) => ({ freq, n, unit, time }));
 
-  it("round-trips every named preset through a five-field cron that schedules", () => {
-    fc.assert(
+  it("round-trips every named preset through a five-field cron that schedules", async () => {
+    await fc.assert(
       fc.property(namedPreset, (input) => {
         const cron = cronFromPreset(input);
         expect(cron.split(" ")).toHaveLength(5);
@@ -957,8 +957,8 @@ describe("nextCronDate properties", () => {
     .tuple(field(0, 59), field(0, 23), field(1, 28), field(1, 12), field(0, 7))
     .map((fields) => fields.join(" "));
 
-  it("finds a run strictly after the given time, never in the second pass of a repeated hour, for any schedule and zone", () => {
-    fc.assert(
+  it("finds a run strictly after the given time, never in the second pass of a repeated hour, for any schedule and zone", async () => {
+    await fc.assert(
       fc.property(expression, zonedInstant, (cron, { timeZone, at }) => {
         const next = nextCronDate(cron, at, timeZone);
         expect(next.getTime()).toBeGreaterThan(at.getTime());
@@ -968,8 +968,8 @@ describe("nextCronDate properties", () => {
     );
   });
 
-  it("runs a daily schedule the next time the clock first reads its time, or first reads past a time the clocks skip", () => {
-    fc.assert(
+  it("runs a daily schedule the next time the clock first reads its time, or first reads past a time the clocks skip", async () => {
+    await fc.assert(
       fc.property(
         zonedInstant,
         fc.oneof({ weight: 3, arbitrary: fc.nat(120) }, fc.nat(1439)),
@@ -1028,8 +1028,8 @@ describe("nextRoutineRunDate properties", () => {
     return { runs, last };
   };
 
-  it("is strictly after both the anchor and now for every interval", () => {
-    fc.assert(
+  it("is strictly after both the anchor and now for every interval", async () => {
+    await fc.assert(
       fc.property(intervalPreset, zonedInstant, lateness, ({ cron }, { timeZone, at }, late) => {
         const now = new Date(at.getTime() + late);
         const next = nextRoutineRunDate(cron, at, now, timeZone);
@@ -1039,8 +1039,8 @@ describe("nextRoutineRunDate properties", () => {
     );
   });
 
-  it("lands an uneven minute or hour interval a whole number of intervals after the anchor, at most one after now", () => {
-    fc.assert(
+  it("lands an uneven minute or hour interval a whole number of intervals after the anchor, at most one after now", async () => {
+    await fc.assert(
       fc.property(
         unevenIntervalOf("minutes", "hours"),
         zonedInstant,
@@ -1058,8 +1058,8 @@ describe("nextRoutineRunDate properties", () => {
     );
   });
 
-  it("lands a day interval on the first time after now that is a whole number of intervals of local days after the anchor, at the anchor's wall-clock time, or at midnight for an anchor where a skipped midnight lands", () => {
-    fc.assert(
+  it("lands a day interval on the first time after now that is a whole number of intervals of local days after the anchor, at the anchor's wall-clock time, or at midnight for an anchor where a skipped midnight lands", async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(anchoredAtStartOfDay, anchoredAnywhere),
         fc.oneof(fc.integer({ min: -2 * DAY, max: 0 }), lateness),
@@ -1082,8 +1082,8 @@ describe("nextRoutineRunDate properties", () => {
     );
   });
 
-  it("catches up after missed runs to where running every interval would land, for minute and hour intervals", () => {
-    fc.assert(
+  it("catches up after missed runs to where running every interval would land, for minute and hour intervals", async () => {
+    await fc.assert(
       fc.property(
         unevenIntervalOf("minutes", "hours"),
         zonedInstant,
@@ -1099,8 +1099,8 @@ describe("nextRoutineRunDate properties", () => {
     );
   });
 
-  it("catches up to where running every interval would land for a day interval anchored at the start of a local day, across clock changes", () => {
-    fc.assert(
+  it("catches up to where running every interval would land for a day interval anchored at the start of a local day, across clock changes", async () => {
+    await fc.assert(
       fc.property(
         anchoredAtStartOfDay,
         fc.integer({ min: 0, max: 4 }),
@@ -1115,8 +1115,8 @@ describe("nextRoutineRunDate properties", () => {
     );
   });
 
-  it("catches up to where running every interval would land for a day interval anchored at any time, while every run keeps the anchor's time of day", () => {
-    fc.assert(
+  it("catches up to where running every interval would land for a day interval anchored at any time, while every run keeps the anchor's time of day", async () => {
+    await fc.assert(
       fc.property(
         anchoredAnywhere,
         fc.integer({ min: 0, max: 4 }),

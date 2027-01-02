@@ -365,8 +365,8 @@ describe("unreadDividerMessageId properties", () => {
   const readUpTo = fc.integer({ min: -1, max: 40 });
   const meId = fc.constantFrom(undefined, "me");
 
-  it("sits above the first unread message after the read boundary, or nowhere", () => {
-    fc.assert(
+  it("sits above the first unread message after the read boundary, or nowhere", async () => {
+    await fc.assert(
       fc.property(
         chat,
         fc.option(readUpTo, { nil: null }),
@@ -390,8 +390,8 @@ describe("unreadDividerMessageId properties", () => {
     );
   });
 
-  it("never moves earlier when more has been read, and stays put as later messages arrive", () => {
-    fc.assert(
+  it("never moves earlier when more has been read, and stays put as later messages arrive", async () => {
+    await fc.assert(
       fc.property(
         chat,
         readUpTo,
@@ -418,8 +418,8 @@ describe("settleReadBoundary properties", () => {
     seq: fc.option(fc.nat(50), { nil: null }),
   });
 
-  it("settles on the first answer of the open visit wherever answers from other visits arrive", () => {
-    fc.assert(
+  it("settles on the first answer of the open visit wherever answers from other visits arrive", async () => {
+    await fc.assert(
       fc.property(
         fc.array(answer, { maxLength: 10 }),
         fc.integer({ min: 1, max: 4 }),
@@ -435,8 +435,8 @@ describe("settleReadBoundary properties", () => {
     );
   });
 
-  it("never replaces the open visit's boundary or returns to an earlier visit as chats open in turn", () => {
-    fc.assert(
+  it("never replaces the open visit's boundary or returns to an earlier visit as chats open in turn", async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.record({ opensNext: fc.boolean(), answer }), { maxLength: 15 }),
         (steps) => {

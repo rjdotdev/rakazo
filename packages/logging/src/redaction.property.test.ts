@@ -836,8 +836,8 @@ function elapsed(run: () => void): number {
 describe("redactSensitiveText properties", () => {
   it.each(Object.entries(shapes))(
     "never leaves %s in the text, whole or in part",
-    (_name, shape) => {
-      fc.assert(
+    async (_name, shape) => {
+      await fc.assert(
         fc.property(inText(shape), ({ text, secret }) => {
           expect(survivingPart(secret, redactSensitiveText(text))).toBeUndefined();
         }),
@@ -848,8 +848,8 @@ describe("redactSensitiveText properties", () => {
 
   it.each(Object.entries(shapes))(
     "never leaves %s among markers written in the text around it",
-    (_name, shape) => {
-      fc.assert(
+    async (_name, shape) => {
+      await fc.assert(
         fc.property(amongMarkers(shape), ({ text, secret }) => {
           const redacted = redactSensitiveText(text);
           expect(survivingPart(secret, redacted)).toBeUndefined();
@@ -860,12 +860,12 @@ describe("redactSensitiveText properties", () => {
     },
   );
 
-  it("never leaves any of several secrets planted in one text", () => {
+  it("never leaves any of several secrets planted in one text", async () => {
     const planted = fc.array(fc.tuple(before, anyShape, after, prose), {
       minLength: 2,
       maxLength: 4,
     });
-    fc.assert(
+    await fc.assert(
       fc.property(planted, (pieces) => {
         const text = pieces
           .map(([open, { text }, close, trail]) => `${open}${text}${close}${trail}`)
@@ -880,7 +880,7 @@ describe("redactSensitiveText properties", () => {
     );
   });
 
-  it("changes nothing when redacting already redacted text", () => {
+  it("changes nothing when redacting already redacted text", async () => {
     const anyText = fc
       .array(
         fc.oneof(
@@ -890,7 +890,7 @@ describe("redactSensitiveText properties", () => {
         { maxLength: 12 },
       )
       .map((pieces) => pieces.join(""));
-    fc.assert(
+    await fc.assert(
       fc.property(anyText, (text) => {
         const redacted = redactSensitiveText(text);
         expect(redactSensitiveText(redacted)).toBe(redacted);
@@ -899,8 +899,8 @@ describe("redactSensitiveText properties", () => {
     );
   });
 
-  it("changes nothing when redacting again text that repeated one shape many times", () => {
-    fc.assert(
+  it("changes nothing when redacting again text that repeated one shape many times", async () => {
+    await fc.assert(
       fc.property(repeated, (text) => {
         const redacted = redactSensitiveText(text);
         expect(redactSensitiveText(redacted)).toBe(redacted);
@@ -909,7 +909,7 @@ describe("redactSensitiveText properties", () => {
     );
   });
 
-  it("returns text that cannot form a sensitive shape unchanged", () => {
+  it("returns text that cannot form a sensitive shape unchanged", async () => {
     const plain = fc.string({
       unit: fc.oneof(
         fc.constantFrom(...VISIBLE_ASCII.replace(/[:=@/\\bBkKJ]/g, ""), " ", "\n", "\t"),
@@ -917,7 +917,7 @@ describe("redactSensitiveText properties", () => {
       ),
       maxLength: 200,
     });
-    fc.assert(
+    await fc.assert(
       fc.property(plain, (text) => {
         expect(redactSensitiveText(text)).toBe(text);
       }),
@@ -925,7 +925,7 @@ describe("redactSensitiveText properties", () => {
     );
   });
 
-  it("replaces its private characters in the input and writes no marker for them", () => {
+  it("replaces its private characters in the input and writes no marker for them", async () => {
     const plain = fc.string({
       unit: fc.oneof(
         fc.constantFrom(...VISIBLE_ASCII.replace(/[:=@/\\bBkKJ]/g, ""), " ", "\n"),
@@ -933,7 +933,7 @@ describe("redactSensitiveText properties", () => {
       ),
       maxLength: 200,
     });
-    fc.assert(
+    await fc.assert(
       fc.property(plain, (text) => {
         expect(redactSensitiveText(text)).toBe(text.replace(/[\uFDD0\uFDD1]/g, "\uFFFD"));
       }),
@@ -941,8 +941,8 @@ describe("redactSensitiveText properties", () => {
     );
   });
 
-  it("returns lines that only resemble a secret unchanged", () => {
-    fc.assert(
+  it("returns lines that only resemble a secret unchanged", async () => {
+    await fc.assert(
       fc.property(benign, (text) => {
         expect(redactSensitiveText(text)).toBe(text);
       }),
@@ -950,14 +950,14 @@ describe("redactSensitiveText properties", () => {
     );
   });
 
-  it("redacts pattern-starting text in time comparable to plain text of the same length", () => {
+  it("redacts pattern-starting text in time comparable to plain text of the same length", async () => {
     // Measured against plain text on the same machine, so a slow or busy runner cannot fail it.
     // The plain text names a secret and holds an at sign, so no rule is skipped for it.
     const plainText = "plain token words @ ".repeat(HOSTILE_LENGTH / 20);
     const fastestOf = (text: string) =>
       Math.min(...[0, 1, 2].map(() => elapsed(() => redactSensitiveText(text))));
     const budget = Math.max(100, fastestOf(plainText) * 50);
-    fc.assert(
+    await fc.assert(
       fc.property(hostile, (text) => {
         expect(fastestOf(text)).toBeLessThan(budget);
       }),

@@ -314,8 +314,8 @@ const fragments = fc.array(fragment, { maxLength: 16 }).map((parts) => parts.joi
 describe("sanitizeModelConnectionError properties", () => {
   it.each(Object.entries(shapes))(
     "never leaves %s in the message, whole or in part",
-    (_name, shape) => {
-      fc.assert(
+    async (_name, shape) => {
+      await fc.assert(
         fc.property(inMessage(shape), ({ message, secret }) => {
           expect(survivingPart(secret, sanitizeModelConnectionError(message))).toBeUndefined();
         }),
@@ -324,8 +324,8 @@ describe("sanitizeModelConnectionError properties", () => {
     },
   );
 
-  it("keeps the words before and after a redacted credential", () => {
-    fc.assert(
+  it("keeps the words before and after a redacted credential", async () => {
+    await fc.assert(
       fc.property(inMessage(anyShape), ({ message, lead, trail }) => {
         const cleaned = sanitizeModelConnectionError(message);
         expect(cleaned.startsWith(lead)).toBe(true);
@@ -336,12 +336,12 @@ describe("sanitizeModelConnectionError properties", () => {
     );
   });
 
-  it("changes nothing when cleaning an already cleaned message", () => {
+  it("changes nothing when cleaning an already cleaned message", async () => {
     const anyMessage = fc.oneof(
       inMessage(anyShape).map(({ message }) => message),
       fragments,
     );
-    fc.assert(
+    await fc.assert(
       fc.property(anyMessage, (message) => {
         const cleaned = sanitizeModelConnectionError(message);
         expect(sanitizeModelConnectionError(cleaned)).toBe(cleaned);
@@ -350,7 +350,7 @@ describe("sanitizeModelConnectionError properties", () => {
     );
   });
 
-  it("returns a message without credential markers unchanged apart from outer whitespace", () => {
+  it("returns a message without credential markers unchanged apart from outer whitespace", async () => {
     const plain = fc.string({
       unit: fc.oneof(
         fc.constantFrom(...without(`${VISIBLE_ASCII} \n`, ":=-bB")),
@@ -358,7 +358,7 @@ describe("sanitizeModelConnectionError properties", () => {
       ),
       maxLength: 120,
     });
-    fc.assert(
+    await fc.assert(
       fc.property(plain, (message) => {
         expect(sanitizeModelConnectionError(message)).toBe(message.trim());
       }),
@@ -366,7 +366,7 @@ describe("sanitizeModelConnectionError properties", () => {
     );
   });
 
-  it("leaves sentences that only name a credential unchanged", () => {
+  it("leaves sentences that only name a credential unchanged", async () => {
     const sentenceWord = fc.constantFrom(
       "bearer",
       "Bearer",
@@ -395,7 +395,7 @@ describe("sanitizeModelConnectionError properties", () => {
     const sentence = fc
       .array(sentenceWord, { minLength: 1, maxLength: 12 })
       .map((words) => words.join(" "));
-    fc.assert(
+    await fc.assert(
       fc.property(sentence, (message) => {
         expect(sanitizeModelConnectionError(message)).toBe(message);
       }),
@@ -443,8 +443,8 @@ describe("sanitizeModelConnectionError properties", () => {
       (secret) => JSON.stringify(secret).slice(1, -1).replaceAll("/", "\\/"),
     );
 
-    it("never leaves it anywhere in the message, as entered or encoded", () => {
-      fc.assert(
+    it("never leaves it anywhere in the message, as entered or encoded", async () => {
+      await fc.assert(
         fc.property(
           anyText,
           longKnownSecret,
@@ -462,9 +462,9 @@ describe("sanitizeModelConnectionError properties", () => {
       );
     });
 
-    it("never leaves a short one where it stands alone, as entered or encoded", () => {
+    it("never leaves a short one where it stands alone, as entered or encoded", async () => {
       const edge = fc.constantFrom(" ", "\n", "=", ":", '"', "'", "/", "&", "(", ")", ",");
-      fc.assert(
+      await fc.assert(
         fc.property(
           anyText,
           edge,
@@ -482,8 +482,8 @@ describe("sanitizeModelConnectionError properties", () => {
       );
     });
 
-    it("gives the same result when cleaned again", () => {
-      fc.assert(
+    it("gives the same result when cleaned again", async () => {
+      await fc.assert(
         fc.property(anyText, knownSecret, anyText, (lead, secret, trail) => {
           const cleaned = sanitizeModelConnectionError(`${lead}${secret}${trail}`, [secret]);
           expect(sanitizeModelConnectionError(cleaned, [secret])).toBe(cleaned);

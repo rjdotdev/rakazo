@@ -479,8 +479,8 @@ describe("plain text truncation properties", () => {
     .map((pieces) => pieces.join(""));
   const LONE_SURROGATE = /[\ud800-\udfff]/u;
 
-  it("cuts text to a prefix within the limit, giving up at most one unit to keep a surrogate pair whole", () => {
-    fc.assert(
+  it("cuts text to a prefix within the limit, giving up at most one unit to keep a surrogate pair whole", async () => {
+    await fc.assert(
       fc.property(text, fc.nat(100), (text, limit) => {
         const cut = truncatePlainText(text, limit);
         expect(text.startsWith(cut)).toBe(true);
@@ -493,8 +493,8 @@ describe("plain text truncation properties", () => {
     );
   });
 
-  it("places a boundary at the offset or one unit earlier, leaving whole characters on both sides", () => {
-    fc.assert(
+  it("places a boundary at the offset or one unit earlier, leaving whole characters on both sides", async () => {
+    await fc.assert(
       fc.property(text, fc.nat(100), (text, at) => {
         const offset = Math.min(at, text.length);
         const boundary = textBoundary(text, offset);
@@ -507,8 +507,8 @@ describe("plain text truncation properties", () => {
     );
   });
 
-  it("previews any Markdown within the limit without half a character", () => {
-    fc.assert(
+  it("previews any Markdown within the limit without half a character", async () => {
+    await fc.assert(
       fc.property(markdown, fc.nat(100), (markdown, limit) => {
         const preview = truncatedPlainText(markdown, limit);
         expect(preview.length).toBeLessThanOrEqual(limit);

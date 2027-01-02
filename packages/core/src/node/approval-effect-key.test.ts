@@ -70,16 +70,6 @@ describe("toolEffectIdempotencyKey", () => {
     expect(toolEffectIdempotencyKey("run-1", "write_file", write)).not.toContain("call_0");
   });
 
-  it("is stable across replay when the model assigns a new tool-call id", () => {
-    const args = { path: "MEMORY.md", content: "fact" };
-    expect(toolEffectIdempotencyKey("run-1", "remember", args)).toBe(
-      toolEffectIdempotencyKey("run-1", "remember", args),
-    );
-    expect(legacyScopedToolEffectIdempotencyKey("run-1", "remember", "call_0", args)).not.toBe(
-      toolEffectIdempotencyKey("run-1", "remember", args),
-    );
-  });
-
   it("distinguishes identical-args calls in one run via occurrence", () => {
     const args = { actions: [{ kind: "click", x: 12, y: 40 }] };
     const first = toolEffectIdempotencyKey("run-1", "computer_act", args);

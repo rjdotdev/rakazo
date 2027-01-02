@@ -208,8 +208,8 @@ describe("formatted amount properties", () => {
     ...["he-IL", "ar-EG", "fa-IR", "hi-IN", "bn-BD", "ja-JP", "zh-CN", "vi-VN", "bg-BG", "hu-HU"],
   );
 
-  it("reads an amount formatted in any locale back as that amount and currency, or not at all", () => {
-    fc.assert(
+  it("reads an amount formatted in any locale back as that amount and currency, or not at all", async () => {
+    await fc.assert(
       fc.property(amount, currency, locale, (amount, currency, locale) => {
         const text = formatMinorAmount(amount, currency, locale);
         expect([null, { amount, currency }]).toContainEqual(parsePageAmount(text));
@@ -218,8 +218,8 @@ describe("formatted amount properties", () => {
     );
   });
 
-  it("reads back every storable amount formatted the US, German or French way", () => {
-    fc.assert(
+  it("reads back every storable amount formatted the US, German or French way", async () => {
+    await fc.assert(
       fc.property(
         fc.nat(2_147_483_647),
         currency,
@@ -240,8 +240,8 @@ describe("spendingPeriodStart properties", () => {
   const period = fc.constantFrom("day" as const, "week" as const, "month" as const);
   const set = new Date(0);
 
-  it("starts a period at the first instant of its first local day, never after now", () => {
-    fc.assert(
+  it("starts a period at the first instant of its first local day, never after now", async () => {
+    await fc.assert(
       fc.property(period, zonedInstant, (period, { timeZone, at }) => {
         const start = spendingPeriodStart(period, set, timeZone, at);
         expect(start.getTime()).toBeLessThanOrEqual(at.getTime());
@@ -264,8 +264,8 @@ describe("spendingPeriodStart properties", () => {
     );
   });
 
-  it("gives every instant between a period's start and a later one in it the same start", () => {
-    fc.assert(
+  it("gives every instant between a period's start and a later one in it the same start", async () => {
+    await fc.assert(
       fc.property(
         period,
         zonedInstant,

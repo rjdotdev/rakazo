@@ -61,9 +61,9 @@ describe("external effect status machines", () => {
     expect(mediaJobStatusSources("media_completed").in).toEqual(["media_polling"]);
   });
 
-  it("never leaves a terminal approval status on any walk of allowed transitions", () => {
+  it("never leaves a terminal approval status on any walk of allowed transitions", async () => {
     const status = fc.constantFrom(...APPROVAL_STATUSES);
-    fc.assert(
+    await fc.assert(
       fc.property(status, fc.array(status, { maxLength: 40 }), (start, attempts) => {
         let current = start;
         for (const next of attempts) {
@@ -76,9 +76,9 @@ describe("external effect status machines", () => {
     );
   });
 
-  it("never leaves a terminal media job status on any walk of allowed transitions", () => {
+  it("never leaves a terminal media job status on any walk of allowed transitions", async () => {
     const status = fc.constantFrom(...MEDIA_STATUSES);
-    fc.assert(
+    await fc.assert(
       fc.property(status, fc.array(status, { maxLength: 40 }), (start, attempts) => {
         let current = start;
         for (const next of attempts) {

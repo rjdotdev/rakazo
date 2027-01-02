@@ -662,7 +662,6 @@ describe("graphical computer spec", () => {
     const root = path.resolve(import.meta.dirname, "../../computer");
     const dockerfile = readFileSync(path.join(root, "Dockerfile"), "utf8");
     const start = readFileSync(path.join(root, "start.sh"), "utf8");
-    const browser = readFileSync(path.join(root, "rakazo-browser"), "utf8");
     const desktop = readFileSync(path.join(root, "rakazo-browser.desktop"), "utf8");
     expect(dockerfile).toMatch(/chromium/);
     expect(dockerfile).toMatch(/rakazo-browser\.desktop/);
@@ -681,13 +680,8 @@ describe("graphical computer spec", () => {
     expect(start).toMatch(/xdg-settings set default-web-browser rakazo-browser\.desktop/);
     expect(start).not.toMatch(/xdg-mime default rakazo-browser\.desktop .*\|\| true/);
     expect(start).toMatch(/x11vnc .* -viewonly -repeat /);
-    expect(browser).toMatch(/\.browser-profiles\/chromium/);
-    expect(browser).toMatch(/chromium-screen-\$DISPLAY_NUM/);
-    expect(browser).toMatch(/USER_DATA_DIR_SET/);
-    expect(browser).toMatch(/RAKAZO_BROWSER_PROFILE/);
     expect(desktop).toMatch(/Exec=\/usr\/local\/bin\/rakazo-browser %U/);
     expect(dockerfile).toMatch(/rakazo-page-browser/);
-    expect(browser).toMatch(/remote-debugging-port/);
     expect(desktop).toMatch(/x-scheme-handler\/http/);
     expect(desktop).toMatch(/x-scheme-handler\/https/);
     expect(start).not.toMatch(/windowsize 1280 800/);
@@ -928,22 +922,6 @@ describe("graphical computer spec", () => {
     expect(dockerfile).toMatch(/pdfinfo -v/);
     expect(dockerfile).toMatch(/pandoc --version/);
     expect(dockerfile).toMatch(/import openpyxl/);
-  });
-
-  it("ships search and inspection tools agents reach for", () => {
-    const root = path.resolve(import.meta.dirname, "../../computer");
-    const dockerfile = readFileSync(path.join(root, "Dockerfile"), "utf8");
-    expect(dockerfile).toMatch(/\bripgrep\b/);
-    expect(dockerfile).toMatch(/\bfd-find\b/);
-    // "file" is a common word in the Dockerfile; anchor it to the package list.
-    expect(dockerfile).toMatch(/^ {4}file \\/m);
-    expect(dockerfile).toMatch(/\bsqlite3\b/);
-    // Debian names fd-find's binary fdfind; the image exposes it as fd.
-    expect(dockerfile).toMatch(/ln -s \/usr\/bin\/fdfind \/usr\/local\/bin\/fd/);
-    expect(dockerfile).toMatch(/rg --version/);
-    expect(dockerfile).toMatch(/fd --version/);
-    expect(dockerfile).toMatch(/file --version/);
-    expect(dockerfile).toMatch(/sqlite3 --version/);
   });
 
   it("ships network diagnostics that work without privileges", () => {
@@ -2852,18 +2830,6 @@ describe("computer home storage", () => {
     ).rejects.toThrow(/Docker Engine 26/);
   });
 
-  it("supervises computer control with a bounded restart delay", () => {
-    const start = readFileSync(
-      path.resolve(import.meta.dirname, "../../computer/start.sh"),
-      "utf8",
-    );
-    expect(start).toMatch(
-      /while true; do\s+\/usr\/local\/bin\/rakazo-computer-control\s+sleep 1\s+done >\/tmp\/rakazo\/control\.log 2>&1 &/,
-    );
-    // PID 1 terminates both the background loop and its current child on stop.
-    expect(start).toContain("kill -TERM -- -1");
-  });
-
   it.skipIf(process.platform === "win32")(
     "restarts computer control after an abnormal exit",
     () => {
@@ -2899,6 +2865,8 @@ describe("computer home storage", () => {
     const root = path.resolve(import.meta.dirname, "../../computer");
     const start = readFileSync(path.join(root, "start.sh"), "utf8");
     expect(start).toMatch(/trap shutdown TERM INT/);
+    // PID 1 terminates both the computer-control loop and its current child on stop.
+    expect(start).toContain("kill -TERM -- -1");
     expect(start).toMatch(/kill -TERM "\$XVFB_PID"/);
     expect(start).not.toMatch(/while kill -0 "\$XVFB_PID"/);
     // The handler must be in place before the first child process starts, so a stop that

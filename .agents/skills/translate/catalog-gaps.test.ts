@@ -103,7 +103,9 @@ describe("catalog gaps", () => {
   });
 
   it("writes every real translation back exactly as Lingui formats it", () => {
-    for (const locale of catalogLocales(LOCALES)) {
+    const locales = catalogLocales(LOCALES);
+    expect(locales).toContain("en");
+    for (const locale of locales) {
       const catalog = readFileSync(join(LOCALES, locale, "messages.po"), "utf8");
       const blanked = catalog
         .split("\n\n")

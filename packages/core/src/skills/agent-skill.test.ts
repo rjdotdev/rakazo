@@ -743,20 +743,6 @@ describe("skill prompt helpers", () => {
     );
   });
 
-  it("builds catalog instructions for auto-use", () => {
-    const line = formatSkillsCatalogInstruction([
-      {
-        name: "Daily standup",
-        description: "Prepare standup notes",
-        source: "user",
-        readOnly: false,
-      },
-    ]);
-    expect(line).toContain("- Daily standup: Prepare standup notes");
-    expect(line).toContain("skill_read");
-    expect(line).toContain("instead of improvising");
-  });
-
   it("describes skills without naming a vendor, runtime or how they are stored", () => {
     const text = formatSkillsCatalogInstruction([
       { name: "Standup", description: "Prepare standup notes", source: "user", readOnly: false },

@@ -82,8 +82,8 @@ const callArb = fc.record({
 });
 
 describe("action approval invariants", () => {
-  it("resolves to the same decision and source regardless of rule order", () => {
-    fc.assert(
+  it("resolves to the same decision and source regardless of rule order", async () => {
+    await fc.assert(
       fc.property(
         callArb,
         fc.array(fc.tuple(ruleArb, fc.integer()), { maxLength: 12 }),
@@ -100,8 +100,8 @@ describe("action approval invariants", () => {
     );
   });
 
-  it("never allows a rule of any specificity to override a matching deny rule", () => {
-    fc.assert(
+  it("never allows a rule of any specificity to override a matching deny rule", async () => {
+    await fc.assert(
       fc.property(
         callArb,
         fc.constantFrom("tool" as const, "connector" as const, "site" as const),
@@ -144,8 +144,8 @@ describe("action approval invariants", () => {
     );
   });
 
-  it("never lets a stale connection_tool always_allow rule pass as allowed", () => {
-    fc.assert(
+  it("never lets a stale connection_tool always_allow rule pass as allowed", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...TOOLS),
         fc.constantFrom(...CONNECTIONS),
@@ -180,8 +180,8 @@ describe("action approval invariants", () => {
     );
   });
 
-  it("applies the strictest decision across every tool in a batch", () => {
-    fc.assert(
+  it("applies the strictest decision across every tool in a batch", async () => {
+    await fc.assert(
       fc.property(
         fc.array(callArb, { minLength: 1, maxLength: 5 }),
         fc.array(ruleArb, { maxLength: 10 }),
@@ -219,8 +219,8 @@ describe("action approval invariants", () => {
     );
   });
 
-  it("enforces fail-closed gate invariants across all modes and flags", () => {
-    fc.assert(
+  it("enforces fail-closed gate invariants across all modes and flags", async () => {
+    await fc.assert(
       fc.property(
         callArb,
         fc.array(ruleArb, { maxLength: 8 }),
@@ -263,8 +263,8 @@ describe("action approval invariants", () => {
     );
   });
 
-  it("fails closed on auto-review judge errors for consequential tools and round-trips modes", () => {
-    fc.assert(
+  it("fails closed on auto-review judge errors for consequential tools and round-trips modes", async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...JUDGE_DECISIONS), fc.boolean(), (decision, consequential) => {
         const result = applyJudgeDecision({ decision, consequential });
         if (decision === "error" && consequential) expect(result).toBe("ask");

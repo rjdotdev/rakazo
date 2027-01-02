@@ -7,8 +7,8 @@ import * as fc from "fast-check";
 import { expect, it } from "vitest";
 import { routinesMatchingSubscription } from "./inbound-routine.js";
 
-it("preserves inbound behavior and opaque subscriptions through older clients' edits", () => {
-  fc.assert(
+it("preserves inbound behavior and opaque subscriptions through older clients' edits", async () => {
+  await fc.assert(
     fc.property(
       fc.boolean(),
       fc.boolean(),

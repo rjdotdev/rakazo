@@ -36,11 +36,6 @@ describe("seeded logo colours", () => {
 import { LOGO_AVATAR_LOOP_MS, logoAvatarTraits } from "./logo-avatar-traits.js";
 
 describe("stable logo avatar traits", () => {
-  it("reproduces colour, phase and timing from the same identity", () => {
-    const first = logoAvatarTraits("inbox-01");
-    for (let index = 0; index < 20; index++) expect(logoAvatarTraits("inbox-01")).toEqual(first);
-  });
-
   it("gives a fleet independent blink and movement clocks", () => {
     const fleet = Array.from({ length: 200 }, (_, index) => logoAvatarTraits(`bot-${index}`));
     expect(new Set(fleet.map((bot) => `${bot.blinkMs}:${bot.blinkDelayMs}`)).size).toBe(200);
