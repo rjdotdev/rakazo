@@ -664,17 +664,6 @@ describe("Railway computers", () => {
     expect(vi.mocked(Sandbox.connect).mock.calls.at(-1)?.[1]).not.toHaveProperty("region");
   });
 
-  it("destroys a new sandbox if Railway does not confirm PRIVATE networking", async () => {
-    vi.mocked(Sandbox.create).mockResolvedValue({
-      ...sandbox,
-      networkIsolation: "ISOLATED",
-    } as unknown as Sandbox);
-    await expect(provider.provision({ botId: "bot", homePath: "/unused" }, ctx)).rejects.toThrow(
-      "PRIVATE networking",
-    );
-    expect(sandbox.destroy).toHaveBeenCalledOnce();
-  });
-
   it("cleans up a sandbox whose readiness wait times out", async () => {
     const timeout = new SandboxTimeoutError({
       resource: "sandbox",

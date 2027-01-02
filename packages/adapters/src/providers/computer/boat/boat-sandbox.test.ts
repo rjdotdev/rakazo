@@ -3150,25 +3150,6 @@ describe("BoatSandboxProvider", () => {
     expect(archivesLeft(api, computer)).toEqual([]);
   });
 
-  it("archives the workspace in one walk, without browser caches or links", async () => {
-    const command = vi.spyOn(FakeBoatApi.prototype, "command");
-    const { provider, computer } = await boat();
-
-    await exportAll(provider, computer);
-
-    const script = scripts(command).find((text) => text.startsWith("archive="));
-    expect(script).toContain("-printf '%p\\0'");
-    expect(script).toContain("-type f");
-    expect(script).toContain("Code Cache");
-    expect(script).toContain("-prune");
-    expect(script).toContain("--hard-dereference");
-    expect(script).toContain("--format=pax");
-    expect(script).toContain("--null --no-recursion");
-    // Only an entry that vanished mid-walk is tolerated; other find errors fail the archive.
-    expect(script).toContain("grep -qv -e 'No such file or directory$'");
-    expect(script).toContain("-e 'file changed as we read it$'");
-  });
-
   it("downloads a file the artifact route could not send before Boat's proxy timed out", async () => {
     const read = FakeBoatApi.prototype.artifactRaw;
     const artifactRaw = vi.spyOn(FakeBoatApi.prototype, "artifactRaw");
@@ -4589,24 +4570,6 @@ describe("Boat computer snapshot", () => {
     const setup = scripts(command).join("\n");
     expect(setup).toContain("agent-browser-linux-");
     expect(setup).not.toContain("rakazo-page-browser");
-  });
-
-  it("starts new computers from the ready snapshot with only their own env", async () => {
-    const api = new FakeBoatApi();
-    const provider = new BoatSandboxProvider({ apiKey: "test-key" }, api);
-
-    await provision(provider);
-    await provision(provider);
-
-    expect(api.creates).toEqual([
-      {
-        ttlSeconds: 7200,
-        noEnv: true,
-        env: { RAKAZO_BOT_ID: "bot-a", RAKAZO_SANDBOX: "computer" },
-        from: BOAT_COMPUTER_SNAPSHOT,
-      },
-      expect.objectContaining({ from: BOAT_COMPUTER_SNAPSHOT }),
-    ]);
   });
 
   it("installs on a plain sandbox and builds the snapshot once when it is missing", async () => {

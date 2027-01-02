@@ -384,6 +384,25 @@ describe.skipIf(!gnuTools)("Boat workspace archive script", () => {
     expect(await read(archive)).toEqual([["kept.txt", "kept", false]]);
   });
 
+  it("keeps the rest when one file vanishes and another changes while tar reads them", async () => {
+    const { dir, home, put, archive } = await workspace();
+    await put("kept.txt", "kept");
+    await put("vanishing.txt", "gone");
+    const wrapper = path.join(dir, "bin");
+    await mkdir(wrapper);
+    const realTar = execFileSync("bash", ["-c", "command -v tar"], { encoding: "utf8" }).trim();
+    await writeFile(
+      path.join(wrapper, "tar"),
+      `#!/bin/sh\nrm -f -- ${JSON.stringify(path.join(home, "vanishing.txt"))}\n${JSON.stringify(realTar)} "$@"\nstatus=$?\necho "tar: ./kept.txt: file changed as we read it" >&2\nexit "$status"\n`,
+      { mode: 0o755 },
+    );
+
+    const result = archiveScript(home, archive, { tarWrapper: wrapper });
+
+    expect(result.status).toBe(0);
+    expect(await read(archive)).toEqual([["kept.txt", "kept", false]]);
+  });
+
   it("refuses a workspace over the export limits before archiving it", async () => {
     const { dir, put, home, archive } = await workspace();
     await put("a.txt", "0123456789");

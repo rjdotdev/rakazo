@@ -936,29 +936,6 @@ describe("DaytonaSandboxProvider", () => {
     expect(fixture.expireSignedPreviewLinks).toHaveBeenCalledOnce();
   });
 
-  it("deletes the sandbox a timed-out create left behind", async () => {
-    const fixture = daytonaFixture();
-    const timeout = new RequestTimeoutError(
-      "Failed to create and start sandbox within 120 seconds",
-    );
-    fixture.create.mockImplementationOnce(async (params) => {
-      fixture.remote.name = params.name;
-      fixture.remote.missing = false;
-      fixture.remote.state = "creating";
-      throw timeout;
-    });
-    const provider = new DaytonaSandboxProvider({}, fixture.client);
-
-    await expect(provider.provision({ botId: "bot-a", homePath: "/unused" }, context)).rejects.toBe(
-      timeout,
-    );
-    const name = fixture.create.mock.calls[0]?.[0].name;
-    expect(name).toMatch(/^rakazo-/);
-    expect(fixture.findByName).toHaveBeenCalledWith(name);
-    expect(fixture.deleteSandbox).toHaveBeenCalledOnce();
-    expect(fixture.remote.missing).toBe(true);
-  });
-
   describe("a sandbox a timed-out create left behind", () => {
     const timeout = new RequestTimeoutError(
       "Failed to create and start sandbox within 120 seconds",
