@@ -5665,9 +5665,7 @@ describe("MCP connector stdio credential files", () => {
 
     await connector.discoverTools(context);
 
-    const env = launches[0]?.env.MAIL_CREDENTIALS;
-    expect(env).not.toBe("plain");
-    expect(env).toBe(launches[0] && Object.keys(launches[0].files).length ? env : undefined);
+    expect(launches[0]?.env.MAIL_CREDENTIALS).not.toBe("plain");
     expect(launches[0]?.files.MAIL_CREDENTIALS).toBeDefined();
     await connector.close();
   });

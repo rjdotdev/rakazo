@@ -4571,6 +4571,7 @@ describe("MCP OAuth", () => {
 
         expect(error?.message).toContain("Could not complete MCP OAuth");
         expect(error?.message).not.toContain("default-secret");
+        expect(warn).toHaveBeenCalled();
         for (const call of warn.mock.calls) expect(String(call)).not.toContain("default-secret");
       });
 
