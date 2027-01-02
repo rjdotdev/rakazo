@@ -343,5 +343,9 @@ test("long organization names stay inside the sign-in card", async ({ page }) =>
     const formBox = (await page.locator("form").boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(formBox.x);
     expect(box.x + box.width).toBeLessThanOrEqual(formBox.x + formBox.width);
+    // The name is cut short inside the button rather than running out of it.
+    const label = (await company.locator("span").boundingBox())!;
+    expect(label.x).toBeGreaterThanOrEqual(box.x);
+    expect(label.x + label.width).toBeLessThanOrEqual(box.x + box.width);
   }
 });
