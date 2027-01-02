@@ -621,12 +621,12 @@ it("keeps the computer model's thinking when resuming an approval in computer mo
 
 it("defines the mode switches the model sees", () => {
   const define = (mode: "main" | "computer") => {
-    const { name, label, description, parameters } = computerTransitionTool(
+    const { name, parameters } = computerTransitionTool(
       mode,
       () => {},
       new AbortController().signal,
     );
-    return { name, label, description, parameters };
+    return { name, parameters };
   };
   const text = (field: string) => ({
     type: "object",
@@ -636,16 +636,10 @@ it("defines the mode switches the model sees", () => {
   });
   expect(define("main")).toEqual({
     name: "enter_computer_mode",
-    label: "enter_computer_mode",
-    description:
-      "Hand off a concrete GUI goal to computer mode before any browser or desktop action. Call this alone; computer mode continues in the same run.",
     parameters: text("goal"),
   });
   expect(define("computer")).toEqual({
     name: "leave_computer_mode",
-    label: "leave_computer_mode",
-    description:
-      "Finish computer work and return a summary to the main model in this same run. Call this alone.",
     parameters: text("summary"),
   });
 });
