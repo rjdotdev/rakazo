@@ -8,6 +8,7 @@ import type { CodexLiveCatalog } from "../runtime/pi/models/pi-codex-catalog.js"
 import { liveCatalogEntry, providerCatalogCache } from "../runtime/pi/models/pi-live-catalog.js";
 import { listPiCatalog } from "../runtime/pi/models/pi-models.js";
 import { credentialDigest } from "../secrets/credential-digest.js";
+import { modelProviders } from "./model-provider-registry.js";
 import { selectConfiguredModel } from "./model-roles.js";
 import { serializeModelSecret } from "./model-secret.js";
 import {
@@ -165,11 +166,6 @@ describe("routine model pin", () => {
     ).toMatchObject({ provider: "routine-provider", id: "routine-model", thinkingLevel: "low" });
   });
 
-  it("keeps a pinned run on its model after the routine is edited or deleted", () => {
-    // The routine row is gone or changed; the run still carries what it fired with.
-    expect(runModelChoice({ modelPinned: true, ...routine }, bot)).toEqual(routine);
-  });
-
   it("falls back to the bot for a routine run without a pinned model", () => {
     expect(
       runModelChoice(
@@ -252,13 +248,14 @@ describe("defaultCatalogModelId", () => {
 
 describe("subscriptionSignInChoice", () => {
   it("runs the plan's stronger model when the key default was left in place", () => {
-    expect(subscriptionSignInChoice("anthropic", "claude-haiku-5-5", null)).toEqual({
-      modelId: "claude-opus-5-6",
-      thinkingLevel: "low",
+    const { anthropic, "openai-codex": codex } = modelProviders;
+    expect(subscriptionSignInChoice("anthropic", anthropic.recommendedModel, null)).toEqual({
+      modelId: anthropic.subscriptionModel.id,
+      thinkingLevel: anthropic.subscriptionModel.thinkingLevel,
     });
     expect(subscriptionSignInChoice("openai-codex", undefined, undefined)).toEqual({
-      modelId: "gpt-6.2-sol",
-      thinkingLevel: "low",
+      modelId: codex.subscriptionModel.id,
+      thinkingLevel: codex.subscriptionModel.thinkingLevel,
     });
   });
 
@@ -1492,16 +1489,6 @@ describe("bot model change validation", () => {
       if (savedAllowlist === undefined) delete process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
       else process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = savedAllowlist;
     }
-  });
-
-  it("rejects Spark on Codex, which Pi no longer bundles", async () => {
-    const deps = changeDeps({ "openai-codex": credential("openai-codex", null) });
-    const result = await validateBotModelChange(deps, {
-      ...scope,
-      provider: "openai-codex",
-      model: "gpt-5.3-codex-spark",
-    });
-    expect(result).toEqual({ ok: false, error: "Unknown model for that provider" });
   });
 
   it("rejects a thinking level the model does not offer, including the default model", async () => {

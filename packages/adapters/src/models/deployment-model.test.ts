@@ -6,6 +6,7 @@ import {
   matchingAdminDeploymentModel,
   resolveDeploymentModel,
 } from "./deployment-model.js";
+import { modelProviders } from "./model-provider-registry.js";
 
 // Host credentials come from the process, so blank the ones a developer machine or CI
 // host may carry; each case states its own.
@@ -35,7 +36,7 @@ describe("resolveDeploymentModel", () => {
     };
     expect(resolveDeploymentModel(both)).toEqual({
       provider: "openrouter",
-      model: "anthropic/claude-haiku-5.5",
+      model: modelProviders.openrouter.deployment.defaultModel,
       key: "or-key",
       configured: true,
       hostCredentials: false,
@@ -43,14 +44,14 @@ describe("resolveDeploymentModel", () => {
     // Switching the provider switches the key with it.
     expect(resolveDeploymentModel({ ...both, PI_DEFAULT_PROVIDER: "anthropic" })).toEqual({
       provider: "anthropic",
-      model: "claude-sonnet-5-6",
+      model: modelProviders.anthropic.deployment.defaultModel,
       key: "sk-ant-key",
       configured: true,
       hostCredentials: false,
     });
     expect(resolveDeploymentModel({ ...both, PI_DEFAULT_PROVIDER: "deepseek" })).toEqual({
       provider: "deepseek",
-      model: "deepseek-flash",
+      model: modelProviders.deepseek.deployment.defaultModel,
       key: "sk-deepseek-key",
       configured: true,
       hostCredentials: false,
@@ -73,7 +74,7 @@ describe("resolveDeploymentModel", () => {
       resolveDeploymentModel({ OPENROUTER_API_KEY: "or-key", PI_DEFAULT_PROVIDER: "anthropic" }),
     ).toEqual({
       provider: "anthropic",
-      model: "claude-sonnet-5-6",
+      model: modelProviders.anthropic.deployment.defaultModel,
       key: undefined,
       configured: false,
       hostCredentials: false,

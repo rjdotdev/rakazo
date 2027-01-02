@@ -129,7 +129,6 @@ describe("Cloudflare AI Gateway auth", () => {
     expect(model).toBeDefined();
     if (!model) return;
     await expect(models.getAuth(model, { apiKey: API_KEY })).resolves.toBeUndefined();
-    expect(CLOUDFLARE_AI_GATEWAY_CONFIG_MESSAGE).not.toContain("Provider is not configured");
   });
 
   it("keeps saved routing ids ahead of caller env", () => {

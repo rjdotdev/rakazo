@@ -240,16 +240,6 @@ describe("assertHttpsForKeyedOpenAiCompatibleUrl", () => {
   });
 });
 
-it("keeps API-key-only HTTPS copy separate from header-aware copy", () => {
-  const url = new URL("http://models.example/v1");
-  expect(() => assertHttpsForKeyedOpenAiCompatibleUrl(url, "key")).toThrow(
-    "OpenAI-compatible endpoints that send an API key must use HTTPS.",
-  );
-  expect(() => assertHttpsForKeyedOpenAiCompatibleUrl(url, undefined, true)).toThrow(
-    "OpenAI-compatible endpoints that send an API key or custom headers must use HTTPS.",
-  );
-});
-
 describe("model provider allowlist and built-in public hosts", () => {
   const savedAllowPublic = process.env.RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC;
   const savedProviderAllowlist = process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;

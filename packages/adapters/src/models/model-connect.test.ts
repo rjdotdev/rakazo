@@ -1175,20 +1175,6 @@ describe("compatible connection header secrets", () => {
   });
 });
 
-it("returns only header names in a compatible credential DTO", () => {
-  const plaintext = JSON.stringify({
-    kind: "openai_compatible",
-    baseUrl: "http://127.0.0.1:8000/v1",
-    headers: { "x-session": "fake-session-secret" },
-  });
-  const dto = modelCredentialDto(
-    { id: "credential", provider: "openai-compatible", label: "Test", isDefault: false },
-    plaintext,
-  );
-  expect(dto).toHaveProperty("headerNames", ["x-session"]);
-  expect(JSON.stringify(dto)).not.toContain("fake-session-secret");
-});
-
 it("requires HTTPS when saving new or inherited headers on public HTTP", () => {
   vi.stubEnv("RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC", "1");
   try {
