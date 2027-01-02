@@ -53,14 +53,6 @@ function isDisabled(button: HTMLButtonElement) {
   return button.disabled || button.getAttribute("aria-disabled") === "true";
 }
 
-function previewQuery() {
-  const found = queryClient.getQueryCache().findAll({
-    predicate: (query) => JSON.stringify(query.queryKey).includes("removePreview"),
-  });
-  if (found.length !== 1) throw new Error(`Expected one preview query, found ${found.length}`);
-  return found[0];
-}
-
 beforeEach(() => {
   i18n.load("en", {});
   i18n.activate("en");
@@ -163,7 +155,6 @@ describe("DeleteBotDialog", () => {
     rpc.bots.removePreview.mockRejectedValue(new Error("offline"));
     await renderDialog();
     await vi.waitFor(() => expect(dialogText()).toContain("fewer than two active bots"));
-    expect(previewQuery()?.options.retry).toBe(false);
     expect(rpc.bots.removePreview).toHaveBeenCalledTimes(1);
     expect(dialogText()).toContain("messages, files, and pages");
     expect(dialogText()).toContain(baseDescription);

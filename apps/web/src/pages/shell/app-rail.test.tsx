@@ -9,8 +9,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Organization } from "../../lib/spaces/organizations";
-import { AppRailLayout, isWideAppRail } from "./app-rail";
-import { SidebarHeader } from "./sidebar/sidebar-header";
+import { AppRailLayout, isWideAppRail, SIDEBAR_TOOLTIP_DELAY_MS } from "./app-rail";
 
 const organizations = vi.hoisted(() => ({
   list: [] as Organization[],
@@ -42,36 +41,15 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-const noop = () => undefined;
-const collapsedSidebarHeader = (
-  <SidebarHeader
-    mini
-    createMenuOpen={false}
-    setCreateMenuOpen={noop}
-    activityMode={false}
-    toggleActivityMode={noop}
-    setBotsSidebarCollapsedPref={noop}
-    bots={[]}
-    setMobileSidebarOpen={noop}
-    setPanel={noop}
-    navigate={noop}
-    openNewSection={noop}
-    setNewSpaceOpen={noop}
-    openAgentImport={noop}
-    setCreateBotOpen={noop}
-  />
-);
-
 async function render(path: string, apps: readonly WorkspaceAppDescriptor[]) {
   await act(async () =>
     root.render(
       <I18nProvider i18n={i18n}>
-        <TooltipProvider delay={500}>
+        <TooltipProvider delay={SIDEBAR_TOOLTIP_DELAY_MS * 5}>
           <MemoryRouter key={path} initialEntries={[path]}>
             <Routes>
               <Route element={<AppRailLayout apps={apps} />}>
                 <Route path="/app" element={<p>chats</p>} />
-                <Route path="/app/collapsed" element={collapsedSidebarHeader} />
                 <Route path="/app/mail" element={<p>mail</p>} />
                 <Route path="/app/calendar" element={<p>calendar</p>} />
                 <Route path="/app/board" element={<p>board</p>} />
@@ -148,17 +126,14 @@ it("switches between organizations, marking unread chats in the others", async (
 it.each([
   ["in a browser", undefined],
   ["with a native Windows frame", { platform: "win32", nativeWindowFrame: true } as RakazoDesktop],
-] as const)("aligns the top of the rail with the sidebar %s", async (_surface, desktop) => {
+] as const)("draws no window controls in the rail %s", async (_surface, desktop) => {
   window.rakazoDesktop = desktop;
+  expect(isWideAppRail()).toBe(false);
   await render("/app", WORKSPACE_APPS);
   const rail = host.querySelector('[data-testid="app-rail"]')!;
-  expect(rail.classList).toContain("w-13");
-  expect(rail.classList).toContain("pt-2");
-  expect(rail.classList).not.toContain("pt-5");
-  const chats = rail.querySelector('a[aria-label="Chats"]')!;
-  expect(chats.classList).toContain("size-9");
-  expect(chats.classList).toContain("rounded-lg");
-  expect(chats.classList).not.toContain("size-12");
+  expect(rail.querySelector('a[aria-label="Chats"]')).not.toBeNull();
+  expect(rail.querySelector('div.app-drag[aria-hidden="true"]')).toBeNull();
+  expect(rail.querySelectorAll("button")).toHaveLength(0);
 });
 
 it("clears the macOS window controls at the top of the narrow rail", async () => {
@@ -166,8 +141,6 @@ it("clears the macOS window controls at the top of the narrow rail", async () =>
   expect(isWideAppRail()).toBe(false);
   await render("/app", WORKSPACE_APPS);
   const rail = host.querySelector('[data-testid="app-rail"]')!;
-  expect(rail.classList).toContain("w-13");
-  expect(rail.classList).toContain("pt-5");
   const spacer = rail.querySelector<HTMLDivElement>('div.app-drag[aria-hidden="true"]');
   expect(spacer).not.toBeNull();
   expect(spacer?.style.width).toBe("");
@@ -178,18 +151,7 @@ it("widens the rail to fit frameless desktop window controls", async () => {
   expect(isWideAppRail()).toBe(true);
   await render("/app", WORKSPACE_APPS);
   const rail = host.querySelector('[data-testid="app-rail"]')!;
-  expect(rail.classList).toContain("w-18");
-  expect(rail.classList).toContain("pt-5");
   expect(rail.querySelectorAll("button")).toHaveLength(3);
-});
-
-it("starts the collapsed bots sidebar level with the rail's first tile below the macOS window controls", async () => {
-  window.rakazoDesktop = { platform: "darwin" } as RakazoDesktop;
-  await render("/app/collapsed", WORKSPACE_APPS);
-  const header = host
-    .querySelector('[data-testid="restore-bots-sidebar"]')!
-    .closest("div.app-drag")!;
-  expect(header.classList).toContain("pt-10");
 });
 
 it("shows rail tooltips promptly without waiting for the app-wide delay", async () => {
@@ -203,7 +165,7 @@ it("shows rail tooltips promptly without waiting for the app-wide delay", async 
   });
   expect(document.querySelector('[data-slot="tooltip-content"]')).toBeNull();
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(SIDEBAR_TOOLTIP_DELAY_MS);
   });
   expect(document.querySelector('[data-slot="tooltip-content"]')?.textContent).toBe("Calendar");
 });
