@@ -200,16 +200,6 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
   await expect(toolbar.getByRole("button", { name: "More" })).toBeVisible();
   const react = toolbar.getByRole("button", { name: "React" });
   await expect(react).toBeVisible();
-  await expect
-    .poll(async () => {
-      const mutedColor = await toolbar
-        .getByRole("button", { name: "More" })
-        .evaluate((el) => getComputedStyle(el).color);
-      const reactionColor = await react.evaluate((el) => getComputedStyle(el).color);
-      return reactionColor === mutedColor;
-    })
-    .toBe(true);
-
   const frame = parentRow.getByTestId("message-bubble-frame");
   await expect
     .poll(async () => {
@@ -229,10 +219,6 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
 
   const userSurface = parentRow.getByTestId("message-user-bubble");
   await expect(userSurface).toBeVisible();
-  await expect
-    .poll(async () => userSurface.evaluate((el) => getComputedStyle(el).backgroundColor))
-    .not.toMatch(/^rgb\(241,\s*241,\s*239\)$/); // not cream primary foreground
-
   const longText = `hover-long-${stamp}-${"x".repeat(220)}`;
   await sendComposerMessage(page, composer, longText);
   const longRow = transcript

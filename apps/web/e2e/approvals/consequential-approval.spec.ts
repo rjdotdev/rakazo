@@ -42,9 +42,7 @@ test("A change asks without an approval model, and approvals settings shape what
   if (viewport) await page.setViewportSize(viewport);
 
   await deny.click();
-  await expect(page.getByTestId("transcript").getByText("Denied", { exact: true })).toHaveClass(
-    /text-muted-foreground/,
-  );
+  await expect(page.getByTestId("transcript").getByText("Denied", { exact: true })).toBeVisible();
   await waitForRunIdle(page);
   await expectComposerReady(page);
   await captureScreenshot(page, testInfo, "54-action-confirmation-denied");

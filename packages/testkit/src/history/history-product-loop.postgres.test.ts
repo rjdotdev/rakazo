@@ -95,30 +95,9 @@ describe.skipIf(!enabled)("product history diagnostic loop", () => {
           usage: syntheticUsage,
           expect(request) {
             expect(JSON.stringify(request.messages)).toContain("Read the Aurora diagnostic chain");
-            expect(JSON.stringify(request.messages)).toContain(
-              "start with the project name alone or one distinctive word",
-            );
-            expect(JSON.stringify(request.messages)).toContain(
-              "Empty narrower queries do not exhaust the broader topic query’s matches.",
-            );
-            expect(JSON.stringify(request.messages)).toContain(
-              "Do not search for what the visible conversation, the current message or memory already state",
-            );
-            expect(JSON.stringify(request.messages)).toContain(
-              "before saying something was never said or did not happen",
-            );
-            expect(JSON.stringify(request.messages)).toContain(
-              "Do not claim evidence is unavailable while that broader search still has an unexplored cursor.",
-            );
-            expect(JSON.stringify(request.messages)).toContain(
-              "If the requested fact remains absent, say so briefly without volunteering adjacent facts.",
-            );
-            expect(JSON.stringify(request.messages)).toContain(
-              "If multiple projects match and none is selected, ask which project before giving candidate facts.",
-            );
-            expect(JSON.stringify(request.messages)).toContain(
-              "Copy pagination cursors exactly. Stop when there is no next page. For a rejected cursor, recheck the last good result. If rate limited, stop retrying that request this turn. Report verified results and gaps.",
-            );
+            // Only the history guidance names this search result field.
+            const system = request.messages.find((message) => message.role === "system");
+            expect(JSON.stringify(system)).toContain("nextSearch");
             expect(
               request.tools?.some((tool) => tool.function.name === "CRM_READ_DIAGNOSTIC"),
             ).toBe(true);

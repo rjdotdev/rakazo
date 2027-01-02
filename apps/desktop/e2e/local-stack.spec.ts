@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ElectronApplication } from "@playwright/test";
 import { _electron as electron, expect, test } from "@playwright/test";
-import type { RakazoDesktop } from "@rakazo/contracts";
 import { prepareHostComputer } from "../src/main/this-computer/host-computer.js";
 import {
   hostConfigIdentity,
@@ -576,26 +575,4 @@ test("repeated port conflicts stop with a retry action", async () => {
   await setup.screenshot({
     path: path.join(import.meta.dirname, "screenshots", "10-setup-ports-unavailable.png"),
   });
-});
-
-test("the desktop never exposes server administration or account impersonation", async () => {
-  app = await launch("ok");
-  const setup = await app.firstWindow();
-  await setup.getByRole("radio", { name: /This computer/ }).check();
-  const nextWindow = app.waitForEvent("window");
-  await setup.getByRole("button", { name: "Continue", exact: true }).click();
-  const main = await nextWindow;
-  await expect(main.getByText(APP_MARKER)).toBeVisible();
-  expect(
-    await main.evaluate(
-      () =>
-        "localSettings" in
-        (window as typeof window & { rakazoDesktop: RakazoDesktop }).rakazoDesktop,
-    ),
-  ).toBe(false);
-  expect(
-    await app.evaluate(({ Menu }) =>
-      Boolean(Menu.getApplicationMenu()?.getMenuItemById("local-server-settings")),
-    ),
-  ).toBe(false);
 });

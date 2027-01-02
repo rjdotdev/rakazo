@@ -72,7 +72,8 @@ describeJourneys(
       const mentioned = await rpc<Snap & { threadId: string }>(app, ada, "threads/get", {
         groupId: group.id,
       });
-      expect(new Set(mentioned.messages.map((m) => m.seq)).size).toBeGreaterThan(0);
+      expect(mentioned.messages.length).toBeGreaterThan(0);
+      expect(new Set(mentioned.messages.map((m) => m.seq)).size).toBe(mentioned.messages.length);
       const runsAfterMention = await prisma.run.findMany({
         where: { threadId: group.threadId, botId: { in: [botA.id, botB.id] } },
         orderBy: { createdAt: "desc" },

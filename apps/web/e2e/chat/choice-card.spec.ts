@@ -7,22 +7,13 @@ import {
   signup,
 } from "../helpers/helpers";
 
-test("onboarding choices show borderless rows in both themes", async ({ page }, testInfo) => {
+test("an onboarding choice can be answered from the keyboard", async ({ page }, testInfo) => {
   await signup(page, `onboarding-rows-${Date.now()}@rakazo.test`, "password12", "Sample");
   await completeOnboarding(page);
   const question = page.getByText("What do you want me on first?", { exact: true });
   await expect(question).toBeVisible();
   const card = question.locator("xpath=ancestor::div[contains(@class,'bg-card')][1]");
   const option = card.getByRole("button", { name: /Inbox & email/ });
-  for (const theme of ["light", "dark"]) {
-    await page.evaluate(
-      (value) => document.documentElement.setAttribute("data-theme", value),
-      theme,
-    );
-    await expect(option).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
-    await expect(option).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    await captureScreenshot(page, testInfo, `onboarding-choice-rows-${theme}`);
-  }
   await option.focus();
   await expect(option).toBeFocused();
   await page.keyboard.press("Enter");

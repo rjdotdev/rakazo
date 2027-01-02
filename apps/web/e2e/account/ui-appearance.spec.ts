@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { UI_THEME_PRESETS, webTokensForTheme } from "@rakazo/ui-tokens";
 import {
   captureScreenshot,
   completeOnboarding,
@@ -65,6 +66,15 @@ test("sidebar list fades above the transparent footer and keeps the last row rea
   }
 });
 
+function expectedTheme(theme: "paper" | "nord", appearance: "light" | "dark") {
+  const preset = UI_THEME_PRESETS.find(({ id }) => id === theme)!;
+  return {
+    theme,
+    bg: webTokensForTheme(theme, appearance).background.toLowerCase(),
+    radiusRem: Number.parseFloat(preset.radius),
+  };
+}
+
 test("switching built-in themes updates colors and corner radius and persists across reload", async ({
   page,
 }, testInfo) => {
@@ -87,7 +97,7 @@ test("switching built-in themes updates colors and corner radius and persists ac
         ),
       })),
     )
-    .toEqual({ theme: "paper", bg: "#141210", radiusRem: 0.875 });
+    .toEqual(expectedTheme("paper", "dark"));
 
   await captureScreenshot(page, testInfo, "theme-picker-dark-paper");
 
@@ -103,7 +113,7 @@ test("switching built-in themes updates colors and corner radius and persists ac
         ),
       })),
     )
-    .toEqual({ theme: "nord", bg: "#f7f9fc", radiusRem: 0.625 });
+    .toEqual(expectedTheme("nord", "light"));
 
   await captureScreenshot(page, testInfo, "theme-picker-light-nord");
 

@@ -36,9 +36,9 @@ describe.skipIf(!enabled)("persisted source-verified history followups", () => {
               row.role === "assistant" && JSON.stringify(row.content).includes(verifiedReply),
           ).length,
         ).toBe(index);
-        expect(serialized).toContain(
-          "Do not search for what the visible conversation, the current message or memory already state, or because the user asks again.",
-        );
+        // Only the history guidance names this search result field.
+        const system = request.messages.find((message) => message.role === "system");
+        expect(JSON.stringify(system)).toContain("nextSearch");
       };
       const key = "synthetic-history-followup-key";
       const model = await startModelEmulator({

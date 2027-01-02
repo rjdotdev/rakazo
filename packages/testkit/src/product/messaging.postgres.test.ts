@@ -602,7 +602,9 @@ describeMessaging("messaging surface journeys", () => {
       }),
     );
     expect(ignored.status).toBe(200);
-    expect(await prisma.run.count({ where: { botId: identity.botId } })).toBe(runsBefore);
+    // Inbound messages are handled after the 200, so a later DM's reply marks this one handled.
+    await dmAndWaitForReply(owner, "still there?", `no-after-${stamp}`);
+    expect(await prisma.run.count({ where: { botId: identity.botId } })).toBe(runsBefore + 1);
   });
 
   it("stops the owner's work on a direct STOP and answers an idle one; media and group stops stay messages", async () => {

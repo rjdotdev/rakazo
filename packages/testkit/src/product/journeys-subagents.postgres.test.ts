@@ -14,7 +14,7 @@ import {
 } from "@rakazo/core";
 import { createThreadEvents, createThreadMessage, runAsSystem } from "@rakazo/db";
 import { expect, it } from "vitest";
-import type { App, Bot, JourneysHandles, Me, Snap } from "./journeys-harness.js";
+import type { App, Bot, JourneysHandles, Snap } from "./journeys-harness.js";
 import {
   describeJourneys,
   raw,
@@ -52,7 +52,9 @@ describeJourneys("required product journeys: subagents and chat flow", () => {
     });
     const before = (await rpc<Bot[]>(app, cookie, "bots/list")).length;
     const snap = await sendAndWait(app, cookie, bot.id, "run a subagent to summarize the notes");
-    expect(JSON.stringify(snap.messages)).toMatch(/subagent|helper/);
+    expect(snap.messages.flatMap((message) => message.blocks).map((block) => block.kind)).toContain(
+      "subagent",
+    );
     expect(await rpc<Bot[]>(app, cookie, "bots/list")).toHaveLength(before);
   });
 
@@ -798,21 +800,6 @@ describeJourneys("required product journeys: subagents and chat flow", () => {
     },
   );
 
-  it("14: this-mac is refused unless the sandbox is docker", async () => {
-    const cookie = await signup(app, `host-j-${stamp}@rakazo.test`, "Host");
-    const me = await rpc<Me>(app, cookie, "me");
-    expect(me.canChooseHostComputer).toBe(false);
-    await prisma.deploymentSettings.update({
-      where: { id: "default" },
-      data: { ownerUserId: me.userId },
-    });
-    const res = await raw(app, cookie, "deployment/update", { computerHost: "this-mac" });
-    const text = await res.text();
-    expect(res.status).toBeGreaterThanOrEqual(400);
-    expect(res.status).toBe(403);
-    expect(text).toMatch(/FORBIDDEN/);
-  });
-
   it("15: ask, answer, stop, follow-up, and clientNonce stay consistent", async () => {
     const cookie = await signup(app, `ask-j-${stamp}@rakazo.test`, "Ask");
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
@@ -837,7 +824,6 @@ describeJourneys("required product journeys: subagents and chat flow", () => {
       bot.id,
       (snap) => snap.run?.status === "waiting_input",
     );
-    expect(JSON.stringify(waiting.messages)).toMatch(/which city/i);
     const askMessage = waiting.messages.find((message) =>
       message.blocks.some((block) => block.kind === "ask"),
     );

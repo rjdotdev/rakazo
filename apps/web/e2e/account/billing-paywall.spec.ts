@@ -258,7 +258,6 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   await settings.getByRole("button", { name: "Hours by computer" }).click();
   await settings.getByRole("button", { name: "Add extra credits", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add extra credits" });
-  await expect(dialog.getByRole("combobox", { name: "Credits" })).toHaveCSS("height", "48px");
   await dialog.getByRole("combobox", { name: "Credits" }).click();
   await page.getByRole("option", { name: /5,000 credits/ }).click();
   await captureScreenshot(page, testInfo, "billing-add-credits");

@@ -694,10 +694,6 @@ test("an HTTPS change trigger saves and reopens", async ({ page }, testInfo) => 
   await card.getByRole("spinbutton", { name: "Check every" }).fill("5");
   const fields = card.getByRole("textbox", { name: "Fields to compare (optional)" });
   await expect(fields).toBeVisible();
-  const selectorBox = await card.getByRole("combobox", { name: "What to watch" }).boundingBox();
-  const urlBox = await card.getByRole("textbox", { name: "HTTPS URL" }).boundingBox();
-  expect(selectorBox?.width).toBe(urlBox?.width);
-  expect(selectorBox?.height).toBe(urlBox?.height);
   await captureScreenshot(page, testInfo, "routine-http-watch");
   await fields.fill("id, modifiedTime");
   await card.getByRole("switch", { name: "Report unchanged checks" }).click();

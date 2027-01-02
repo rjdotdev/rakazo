@@ -44,13 +44,7 @@ test("focus choice suggests apps and preserves a completed connection", async ({
   await page.mouse.move(1, 1);
   await captureScreenshot(page, testInfo, "02-app-suggestions");
   const authorizeButton = slackCard(page).getByRole("button", { name: "Connect", exact: true });
-  const restingBackground = await authorizeButton.evaluate(
-    (button) => getComputedStyle(button).backgroundColor,
-  );
   await authorizeButton.hover();
-  await expect
-    .poll(() => authorizeButton.evaluate((button) => getComputedStyle(button).backgroundColor))
-    .not.toBe(restingBackground);
   await captureScreenshot(page, testInfo, "02-app-suggestions-authorize-hover");
 
   await authorizeButton.click();

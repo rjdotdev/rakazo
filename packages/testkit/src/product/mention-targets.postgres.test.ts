@@ -136,6 +136,8 @@ describeWithDatabase("structured @ mention targets", () => {
         text: "and the notes",
         routineIds: [digest.id, review.id],
       };
+      const thread = await prisma.thread.findUniqueOrThrow({ where: { botId: bot.id } });
+      const runsBefore = await prisma.run.count({ where: { threadId: thread.id } });
       const concurrent = await Promise.all(
         Array.from({ length: 3 }, () =>
           rpc<Receipt>(app, cookie, "threads/sendWithRoutines", input),
@@ -146,13 +148,10 @@ describeWithDatabase("structured @ mention targets", () => {
       const [first] = concurrent;
       expect(first?.routineRunIds).toHaveLength(2);
       for (const receipt of [...concurrent, retried]) expect(receipt).toEqual(first);
-      const thread = await prisma.thread.findUniqueOrThrow({ where: { botId: bot.id } });
       expect(await prisma.message.count({ where: { threadId: thread.id, clientNonce } })).toBe(1);
       expect(await prisma.run.count({ where: { routineId: digest.id } })).toBe(1);
       expect(await prisma.run.count({ where: { routineId: review.id } })).toBe(1);
-      expect(await prisma.run.count({ where: { threadId: thread.id } })).toBe(
-        await prisma.run.count({ where: { threadId: thread.id } }),
-      );
+      expect(await prisma.run.count({ where: { threadId: thread.id } })).toBe(runsBefore + 3);
 
       const routinesOnly = {
         botId: bot.id,

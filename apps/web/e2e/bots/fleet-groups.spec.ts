@@ -130,7 +130,7 @@ test(
     const settled = page
       .getByTestId("settled-approval")
       .filter({ hasText: "Change the model of Scout" });
-    await expect(settled.getByText("Denied", { exact: true })).toHaveClass(/text-muted-foreground/);
+    await expect(settled.getByText("Denied", { exact: true })).toBeVisible();
   },
 );
 

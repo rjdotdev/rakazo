@@ -296,32 +296,32 @@ describe("stop stack left behind", () => {
     expect(pulling.stop).toHaveBeenCalledOnce();
   });
 
-  it("leaves the stack alone on This computer or when none is running", () => {
+  it("leaves the stack alone on This computer or when none is running", async () => {
     const connected = stack(true);
     const idle = stack(false);
     const missing = stack(false, undefined, "docker-missing");
-    stopStackLeftBehind({
+    await stopStackLeftBehind({
       previousMode: "existing",
       mode: "existing",
       serverUrls: ["https://rakazo.example"],
       stack: missing,
       rebuildMenu: vi.fn(),
-    });
+    }).decided;
     expect(missing.stop).not.toHaveBeenCalled();
-    stopStackLeftBehind({
+    await stopStackLeftBehind({
       previousMode: "new",
       mode: "new",
       serverUrls: ["http://127.0.0.1:45173"],
       stack: connected,
       rebuildMenu: vi.fn(),
-    });
-    stopStackLeftBehind({
+    }).decided;
+    await stopStackLeftBehind({
       previousMode: "existing",
       mode: "existing",
       serverUrls: ["https://rakazo.example"],
       stack: idle,
       rebuildMenu: vi.fn(),
-    });
+    }).decided;
     expect(connected.stop).not.toHaveBeenCalled();
     expect(idle.stop).not.toHaveBeenCalled();
   });

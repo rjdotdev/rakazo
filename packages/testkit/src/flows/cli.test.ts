@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { expect, it } from "vitest";
+import { FLOWS } from "./index.js";
 
 it("lists flows without a generated Prisma client", () => {
   // Make the client unavailable to this process without changing files used by other tests.
@@ -36,19 +37,5 @@ it("lists flows without a generated Prisma client", () => {
       .trim()
       .split("\n")
       .map((line) => line.split("\t")[0]),
-  ).toEqual([
-    "weekly-shopping",
-    "connect-mcp",
-    "photo-library",
-    "blocked-site",
-    "table-booking",
-    "honest-completion",
-    "spreadsheet-analysis",
-    "research-to-page",
-    "inbox-triage",
-    "trip-plan",
-    "price-watch",
-    "standing-rules",
-    "archivist",
-  ]);
+  ).toEqual(FLOWS.map((flow) => flow.id));
 });

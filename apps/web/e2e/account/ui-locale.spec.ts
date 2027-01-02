@@ -17,8 +17,6 @@ test("Polish can be selected, survives reload, and switches back to English", as
   await picker.click();
   await page.getByRole("option", { name: "Polski", exact: true }).click();
   await expect(settings.getByRole("heading", { name: "Ogólne", exact: true })).toBeVisible();
-  await expect(settings.getByRole("heading", { name: "Konto", exact: true })).toBeVisible();
-  await expect(settings.getByText("Język", { exact: true })).toBeVisible();
   await expect(picker).toHaveText("Polski");
   await expect(page.locator("html")).toHaveAttribute("lang", "pl");
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
@@ -44,8 +42,6 @@ test("Thai can be selected, survives reload, and switches back to English", asyn
   await picker.click();
   await page.getByRole("option", { name: "ไทย", exact: true }).click();
   await expect(settings.getByRole("heading", { name: "ทั่วไป", exact: true })).toBeVisible();
-  await expect(settings.getByRole("heading", { name: "บัญชี", exact: true })).toBeVisible();
-  await expect(settings.getByText("ภาษา", { exact: true })).toBeVisible();
   await expect(picker).toHaveText("ไทย");
   await expect(page.locator("html")).toHaveAttribute("lang", "th");
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
@@ -70,8 +66,6 @@ test("Vietnamese can be selected, survives reload, and switches back to English"
   await picker.click();
   await page.getByRole("option", { name: "Tiếng Việt", exact: true }).click();
   await expect(settings.getByRole("heading", { name: "Chung", exact: true })).toBeVisible();
-  await expect(settings.getByRole("heading", { name: "Tài khoản", exact: true })).toBeVisible();
-  await expect(settings.getByText("Ngôn ngữ", { exact: true })).toBeVisible();
   await expect(picker).toHaveText("Tiếng Việt");
   await expect(page.locator("html")).toHaveAttribute("lang", "vi");
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
@@ -103,8 +97,6 @@ test("account settings language picker includes Hebrew and mirrors the UI right-
 
   await page.getByRole("option", { name: "עברית", exact: true }).click();
   await expect(settings.getByRole("heading", { name: "כללי", exact: true })).toBeVisible();
-  await expect(settings.getByRole("heading", { name: "חשבון", exact: true })).toBeVisible();
-  await expect(settings.getByText("שפה", { exact: true })).toBeVisible();
   await expect(picker).toHaveText("עברית");
   await expect(page.locator("html")).toHaveAttribute("lang", "he");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");

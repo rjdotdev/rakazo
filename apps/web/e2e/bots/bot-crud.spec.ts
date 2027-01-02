@@ -155,7 +155,10 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   const settings = page.getByTestId("bot-settings");
   await settings.getByTestId("avatar-studio-trigger").click();
   await expect(studio).toBeVisible();
-  await expect(studio.getByRole("button", { name: "Amber Gold" })).toHaveClass(/ring-2/);
+  await expect(studio.getByRole("button", { name: "Amber Gold" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await studio.getByRole("button", { name: "Save", exact: true }).click();
   const modelRow = settings.getByRole("button", { name: /^Model/ });
   const openWork = settings.getByTestId("bot-scratchpad");
