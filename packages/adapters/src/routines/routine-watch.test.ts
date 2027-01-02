@@ -2502,6 +2502,12 @@ describe("watch tool guard", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
+  it("refuses a write action on a tool that takes one", async () => {
+    const { deps, routine, execute } = setupTool({ name: "clickbot_tasks" }, { action: "delete" });
+    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/can change data/);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it("refuses a read this space's rules ask approval for", async () => {
     const { deps, routine, execute } = setupTool({ name: "brain_search", readOnly: true }, {}, [
       { effect: "require_approval", matchKind: "tool", matchValue: "brain_search" },

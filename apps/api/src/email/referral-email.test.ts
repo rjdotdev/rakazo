@@ -6,6 +6,7 @@ import { startPeriodicSweep } from "../http/periodic-sweep.js";
 import { unsubscribeUrl } from "./marketing-email.js";
 import { sendReferralEmails } from "./referral-email.js";
 
+const DAY = 86_400_000;
 const now = new Date("2026-10-29T12:00:00Z");
 const secret = "test-auth-secret-at-least-32-characters";
 const origin = "https://app.example.com";
@@ -67,6 +68,19 @@ describe("day-one referral email", () => {
   it("claims the send and mails the person with one-click unsubscribe", async () => {
     const f = fixture();
     await f.sweep();
+    // Later checks also skip these people, but by then they would have used up the limited batch.
+    expect(f.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          members: { some: { role: { contains: "owner" } } },
+          emailSends: {
+            none: {
+              OR: [{ kind: "referral-day1" }, { sentAt: { gt: new Date(now.getTime() - DAY) } }],
+            },
+          },
+        }),
+      }),
+    );
     expect(f.create).toHaveBeenCalledWith({
       data: { userId: "user-1", kind: "referral-day1", sentAt: now },
     });
