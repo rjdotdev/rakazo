@@ -94,6 +94,9 @@ describe("pruneChatHistory", () => {
     expect(tx.message.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { threadId: "thread-1" } }),
     );
+    expect(tx.message.deleteMany).toHaveBeenCalledWith({
+      where: { threadId: "thread-1", seq: { lte: 1 } },
+    });
   });
 
   it("does not touch the chat's compaction state when only events are old", async () => {

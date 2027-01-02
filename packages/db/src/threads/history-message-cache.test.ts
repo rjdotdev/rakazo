@@ -43,7 +43,7 @@ describe("HistoryMessageLru", () => {
     });
   });
 
-  it("evicts least recently used messages when exceeding count or byte caps", () => {
+  it("evicts least recently used messages when exceeding the count cap", () => {
     const lru = new HistoryMessageLru(2, 100_000);
     lru.setMessage("thread-1", "1", null, true, sampleMessage("m-1"));
     lru.setMessage("thread-1", "2", null, true, sampleMessage("m-2"));
@@ -54,6 +54,17 @@ describe("HistoryMessageLru", () => {
     expect(lru.getMessage("thread-1", "m-2", "2", null, true)).toBeUndefined();
     expect(lru.getMessage("thread-1", "m-1", "1", null, true)?.id).toBe("m-1");
     expect(lru.getMessage("thread-1", "m-3", "3", null, true)?.id).toBe("m-3");
+  });
+
+  it("evicts least recently used messages when exceeding the byte cap", () => {
+    const lru = new HistoryMessageLru(100, 30_000);
+    const large = { toolHistory: "x".repeat(5_000) };
+    for (const id of ["m-1", "m-2", "m-3"])
+      lru.setMessage("thread-1", "1", null, true, sampleMessage(id, large));
+
+    expect(lru.getMessage("thread-1", "m-1", "1", null, true)).toBeUndefined();
+    expect(lru.getMessage("thread-1", "m-2", "1", null, true)?.id).toBe("m-2");
+    expect(lru.getMessage("thread-1", "m-3", "1", null, true)?.id).toBe("m-3");
   });
 
   it("caches immutable run owners with LRU eviction", () => {
