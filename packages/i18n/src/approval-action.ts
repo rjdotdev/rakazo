@@ -1,8 +1,13 @@
 import { t } from "@lingui/core/macro";
 import type { ActionApprovalRule, ToolApprovalValue } from "@rakazo/contracts";
-import { ALWAYS_ALLOW_BATCH_LABEL, ANY_SITE_RULE_VALUE } from "@rakazo/contracts";
-import type { AppPermissionTool } from "@rakazo/core";
 import {
+  ALWAYS_ALLOW_BATCH_LABEL,
+  ALWAYS_ALLOW_COMMANDS_LABEL,
+  ANY_SITE_RULE_VALUE,
+} from "@rakazo/contracts";
+import type { AppPermissionTool, ApprovalRuleChoice } from "@rakazo/core";
+import {
+  approvalRuleChoices,
   approvalRuleLabel,
   appToolLabel,
   appToolPermissionActions,
@@ -15,6 +20,8 @@ export function alwaysAllowActionLabel(label: string, site?: string): string {
   if (label === "Allow recipients for this bot") return t`Allow recipients for this bot`;
   if (site) return t`Always allow`;
   if (label === ALWAYS_ALLOW_BATCH_LABEL) return t`Always allow these tools`;
+  if (label === ALWAYS_ALLOW_COMMANDS_LABEL) return t`Always allow these commands`;
+  if (label.startsWith("Always allow ") && label !== "Always allow this tool") return label;
   return t`Always allow this tool`;
 }
 
@@ -27,6 +34,16 @@ export function allowEverySiteLabel(): string {
 export function approvalRuleTitle(rule: ActionApprovalRule): string {
   if (rule.matchKind === "site" && rule.matchValue === ANY_SITE_RULE_VALUE) return t`Every site`;
   return approvalRuleLabel(rule);
+}
+
+/** What the rule picker lists. One bot's rules can also cover every site it opens. */
+export function approvalRulePickerChoices(
+  rules: readonly ActionApprovalRule[],
+  forBot: boolean,
+): ApprovalRuleChoice[] {
+  const choices = approvalRuleChoices(rules);
+  if (!forBot || rules.some((rule) => rule.matchValue === ANY_SITE_RULE_VALUE)) return choices;
+  return [{ matchKind: "site", matchValue: ANY_SITE_RULE_VALUE, label: t`Every site` }, ...choices];
 }
 
 export function toolApprovalSource(source: string, provider?: string) {
@@ -67,11 +84,13 @@ export function appToolPermissions(
   };
   const { reads, other } = groupAppPermissionTools(tools);
   return {
-    options: appToolPermissionChoices(permissions.data?.mode).map(({ permission, disabled }) => ({
-      value: permission,
-      label: labels[permission],
-      disabled,
-    })),
+    options: appToolPermissionChoices(permissions.data?.mode, permissions.data?.awayMode).map(
+      ({ permission, disabled }) => ({
+        value: permission,
+        label: labels[permission],
+        disabled,
+      }),
+    ),
     groups: [
       { key: "reads" as const, title: t`Reads`, tools: reads },
       { key: "other" as const, title: t`Other actions`, tools: other },

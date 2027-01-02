@@ -1,15 +1,29 @@
-import type { EffectiveApprovalTarget, SettingsScope } from "@rakazo/contracts";
+import type {
+  ActionApprovalRule,
+  ApprovalMode,
+  EffectiveApprovalTarget,
+  SettingsScope,
+} from "@rakazo/contracts";
 import {
+  ActionApprovalRuleSchema,
   ANY_SITE_RULE_VALUE,
   APPROVAL_RULES_CHANGED,
   connectionToolRuleValue,
   ScopedBatchAction,
 } from "@rakazo/contracts";
-import { approvalRuleTargetKey, ClientError, toolAllowsStandingApproval } from "@rakazo/core";
+import {
+  approvalRuleTargetKey,
+  ClientError,
+  commandAllowsStandingApproval,
+  normalizeCommandRuleValue,
+  parseStoredApprovalMode,
+  toolAllowsStandingApproval,
+} from "@rakazo/core";
 import * as z from "zod";
-import type { PrismaClient } from "../database/client.js";
-import { Prisma } from "../database/client.js";
+import { advisoryLock, approvalAccountLock, approvalRuleLock } from "../database/advisory-locks.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { readJsonColumn } from "../database/json-column.js";
+import { lockRows } from "../database/row-locks.js";
 import { storedText } from "../database/text-sanitization.js";
 import { organizationPolicyForSpace } from "../spaces/organization-policy.js";
 import { lockSpaceSettings, settingsTarget } from "../spaces/space-settings.js";
@@ -19,6 +33,7 @@ type Scope = { userId: string; spaceId: string };
 type ConfirmationsTx = ConfirmationsClient & Pick<Prisma.TransactionClient, "$queryRaw">;
 type ConfirmationsClient = Pick<
   PrismaClient,
+  | "bot"
   | "space"
   | "spaceSettingOverride"
   | "actionApprovalRule"
@@ -43,6 +58,44 @@ export function storedBatchActions(
   );
 }
 
+/** Locks the MCP server referenced by a pending standing-approval card before the thread lock. */
+export async function lockStandingApprovalServer(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw" | "message" | "externalEffect">,
+  input: { messageId: string; threadId: string; runId: string; spaceId: string },
+  readAsk: (message: { id: string; blocks: Prisma.JsonValue }) =>
+    | {
+        approvalEffectId?: string;
+        emailRecipients?: unknown;
+        actions?: Array<{ id: string }>;
+      }
+    | undefined,
+): Promise<void> {
+  const preview = await tx.message.findFirst({
+    where: { id: input.messageId, threadId: input.threadId, runId: input.runId, role: "bot" },
+  });
+  const ask = preview ? readAsk(preview) : undefined;
+  if (!ask?.approvalEffectId || ask.emailRecipients) return;
+  if (!ask.actions?.some((action) => action.id === "always")) return;
+  const effect = await tx.externalEffect.findFirst({
+    where: {
+      id: ask.approvalEffectId,
+      spaceId: input.spaceId,
+      runId: input.runId,
+      status: "intended",
+    },
+    select: { id: true, batchActions: true },
+  });
+  if (!effect) return;
+  try {
+    const scoped = storedBatchActions(effect.batchActions, effect.id)?.find(
+      (tool) => typeof tool !== "string",
+    );
+    await lockRows(tx, { mcp_servers: scoped?.connectionId }, { mode: "share" });
+  } catch {
+    // Invalid batch actions are reported during the locked approval check.
+  }
+}
+
 export async function currentBatchStandingApproval(
   tx: Pick<Prisma.TransactionClient, "$queryRaw" | "mcpServer">,
   tools: z.infer<typeof BatchActions>,
@@ -57,9 +110,11 @@ export async function currentBatchStandingApproval(
   let revision: number | undefined;
   if (server.organizationId) {
     // Keep the shared server revision stable until the answer and rule save commit together.
-    const [current] = await tx.$queryRaw<Array<{ revision: number }>>`
-      SELECT revision FROM mcp_servers WHERE id = ${scoped.connectionId} FOR SHARE
-    `;
+    await lockRows(tx, { mcp_servers: scoped.connectionId }, { mode: "share" });
+    const current = await tx.mcpServer.findUnique({
+      where: { id: scoped.connectionId },
+      select: { revision: true },
+    });
     if (!current) return [];
     revision = current.revision;
   }
@@ -72,7 +127,11 @@ export async function currentBatchStandingApproval(
 }
 
 export type ApprovalRuleInput = { effect: string; matchKind: string; matchValue: string };
-export type AutoReviewPreference = { enabled: boolean; skipApprovals: boolean };
+export type AutoReviewPreference = {
+  enabled: boolean;
+  skipApprovals: boolean;
+  awayMode?: ApprovalMode | null;
+};
 
 /**
  * Approval rules and auto review are confirmations: the account's copy, or the Space's
@@ -126,25 +185,69 @@ export function readEffectiveApprovalRules(prisma: PrismaClient, actor: Scope) {
   );
 }
 
+/** The person's rules, and with `botId` the ones they set for that bot too. */
 export async function listApprovalRules(
   prisma: ConfirmationsClient,
-  scope: Scope,
+  scope: Scope & { botId?: string },
   requested?: SettingsScope,
 ) {
   const orderBy = { createdAt: "asc" } as const;
   const target = await confirmationsTarget(prisma, scope, requested);
-  const rows =
+  const [rows, bot] = await Promise.all([
     target === "account"
-      ? await prisma.userActionApprovalRule.findMany({ where: { userId: scope.userId }, orderBy })
-      : await prisma.actionApprovalRule.findMany({
+      ? prisma.userActionApprovalRule.findMany({ where: { userId: scope.userId }, orderBy })
+      : prisma.actionApprovalRule.findMany({
           where: { spaceId: scope.spaceId, createdByUserId: scope.userId },
           orderBy,
-        });
-  // Account rules can also apply outside this organization. Keep the stored copy intact.
-  if (!rows.some((rule) => rule.effect === "always_allow")) return rows;
-  return (await organizationPolicyForSpace(prisma, scope.spaceId)).allowPermanentApprovals
-    ? rows
-    : rows.filter((rule) => rule.effect !== "always_allow");
+        }),
+    scope.botId
+      ? prisma.bot.findUnique({
+          where: { id: scope.botId, spaceId: scope.spaceId },
+          select: { id: true, approvalRules: true },
+        })
+      : null,
+  ]);
+  const botRules = bot ? botApprovalRulesFor(bot, scope.userId) : [];
+  return withoutRevokedAllows(prisma, scope.spaceId, [
+    ...rows,
+    ...botRules.map((rule) => ({
+      ...rule,
+      createdAt: new Date(rule.createdAt),
+      ownBot: true as const,
+    })),
+  ]);
+}
+
+/** Account rules can also apply outside this organization. Keep the stored copy intact. */
+export async function withoutRevokedAllows<Rule extends { effect: string }>(
+  prisma: ConfirmationsClient,
+  spaceId: string,
+  rules: Rule[],
+) {
+  if (!rules.some((rule) => rule.effect === "always_allow")) return rules;
+  return (await organizationPolicyForSpace(prisma, spaceId)).allowPermanentApprovals
+    ? rules
+    : rules.filter((rule) => rule.effect !== "always_allow");
+}
+
+/** Each person's rules for the bot, in one list on it. */
+const StoredBotRulesSchema = z.array(ActionApprovalRuleSchema.extend({ userId: z.string() }));
+type StoredBotRules = { id: string; approvalRules: unknown };
+
+export function storedBotRules(bot: StoredBotRules) {
+  return readJsonColumn(
+    StoredBotRulesSchema,
+    bot.approvalRules,
+    { table: "bots", column: "approvalRules", id: bot.id },
+    "reject",
+  );
+}
+
+/** The rules this person set for the bot, which hold for their own runs alone. */
+export function botApprovalRulesFor(bot: StoredBotRules, userId: string): ActionApprovalRule[] {
+  return storedBotRules(bot).flatMap(({ userId: setBy, ...rule }) =>
+    setBy === userId ? [rule] : [],
+  );
 }
 
 /**
@@ -160,9 +263,7 @@ export async function lockApprovalRule(
   const owner =
     target === "account" ? `account:${scope.userId}` : `${scope.spaceId}:${scope.userId}`;
   const value = approvalRuleTargetKey(rule.matchKind, rule.matchValue);
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${`approval-rule:${owner}:${rule.matchKind}:${value}`}, 0))::text AS "lock"
-  `);
+  await advisoryLock(tx, approvalRuleLock(owner, rule.matchKind, value));
 }
 
 /**
@@ -174,9 +275,52 @@ export async function lockAccountApprovals(
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
   scope: Scope,
 ) {
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${`approval-account:${scope.userId}`}, 0))::text AS "lock"
-  `);
+  await advisoryLock(tx, approvalAccountLock(scope.userId));
+}
+
+/** The rule as it is stored, refused when nobody may save it. */
+export async function checkedApprovalRule<Input extends ApprovalRuleInput>(
+  tx: ConfirmationsClient,
+  scope: Scope,
+  input: Input,
+): Promise<Input> {
+  // The row stores the match value repaired, so the lock, the comparison and the save go by that.
+  const cleanedMatchValue = storedText(input.matchValue, "matchValue");
+  const normalizedCommand =
+    input.matchKind === "command" ? normalizeCommandRuleValue(cleanedMatchValue) : undefined;
+  if (input.matchKind === "command" && !normalizedCommand) {
+    throw new ClientError("BAD_REQUEST", "Invalid shell command rule.");
+  }
+  const rule = {
+    ...input,
+    matchValue: normalizedCommand ?? cleanedMatchValue,
+  };
+  if (
+    rule.effect === "always_allow" &&
+    rule.matchKind === "tool" &&
+    !toolAllowsStandingApproval(rule.matchValue)
+  ) {
+    throw new ClientError(
+      "BAD_REQUEST",
+      "This tool requires approval each time and cannot be always allowed.",
+    );
+  }
+  if (
+    rule.effect === "always_allow" &&
+    rule.matchKind === "command" &&
+    !commandAllowsStandingApproval(rule.matchValue)
+  ) {
+    throw new ClientError(
+      "BAD_REQUEST",
+      "This command requires approval each time and cannot be always allowed.",
+    );
+  }
+  if (
+    rule.effect === "always_allow" &&
+    !(await organizationPolicyForSpace(tx, scope.spaceId)).allowPermanentApprovals
+  )
+    throw new OrganizationApprovalError("permanent approvals");
+  return rule;
 }
 
 /**
@@ -192,23 +336,7 @@ export async function saveApprovalRule(
   expected?: EffectiveApprovalTarget,
   keepStricter = false,
 ) {
-  // The row stores the match value repaired, so the lock, the comparison and the save go by that.
-  const rule = { ...input, matchValue: storedText(input.matchValue, "matchValue") };
-  if (
-    rule.effect === "always_allow" &&
-    rule.matchKind === "tool" &&
-    !toolAllowsStandingApproval(rule.matchValue)
-  ) {
-    throw new ClientError(
-      "BAD_REQUEST",
-      "This tool requires approval each time and cannot be always allowed.",
-    );
-  }
-  if (
-    rule.effect === "always_allow" &&
-    !(await organizationPolicyForSpace(tx, scope.spaceId)).allowPermanentApprovals
-  )
-    throw new OrganizationApprovalError("permanent approvals");
+  const rule = await checkedApprovalRule(tx, scope, input);
   const target = await approvalWriteTarget(tx, scope, requested, expected);
   const account = target === "account";
   const value = approvalRuleTargetKey(rule.matchKind, rule.matchValue);
@@ -297,7 +425,7 @@ export async function findAutoReviewPreference(
   scope: Scope,
   requested?: SettingsScope,
 ): Promise<AutoReviewPreference | null> {
-  const select = { enabled: true, skipApprovals: true } as const;
+  const select = { enabled: true, skipApprovals: true, awayMode: true } as const;
   const target = await confirmationsTarget(prisma, scope, requested);
   const stored =
     target === "account"
@@ -309,12 +437,19 @@ export async function findAutoReviewPreference(
           where: { spaceId_userId: { spaceId: scope.spaceId, userId: scope.userId } },
           select,
         });
+  if (!stored) return null;
+  const awayMode = parseStoredApprovalMode(stored.awayMode);
   if (
-    stored?.skipApprovals &&
+    (stored.skipApprovals || awayMode === "never") &&
     !(await organizationPolicyForSpace(prisma, scope.spaceId)).allowNeverAsk
-  )
-    return { enabled: false, skipApprovals: false };
-  return stored;
+  ) {
+    return {
+      enabled: stored.skipApprovals ? false : stored.enabled,
+      skipApprovals: false,
+      awayMode: awayMode === "never" ? "ask" : awayMode,
+    };
+  }
+  return { enabled: stored.enabled, skipApprovals: stored.skipApprovals, awayMode };
 }
 
 /** Updates the given fields; a first save fills the rest from `defaults`. */
@@ -327,13 +462,18 @@ export async function saveAutoReviewPreference(
   expected?: EffectiveApprovalTarget,
 ) {
   if (
-    update.skipApprovals &&
+    (update.skipApprovals || update.awayMode === "never") &&
     !(await organizationPolicyForSpace(prisma, scope.spaceId)).allowNeverAsk
   )
     throw new OrganizationApprovalError("Never ask");
   const create = {
     enabled: update.enabled ?? defaults.enabled,
     skipApprovals: update.skipApprovals ?? defaults.skipApprovals,
+    ...(update.awayMode !== undefined
+      ? { awayMode: update.awayMode }
+      : defaults.awayMode !== undefined
+        ? { awayMode: defaults.awayMode }
+        : {}),
   };
   if ((await approvalWriteTarget(prisma, scope, requested, expected)) === "account") {
     await lockAccountApprovals(prisma, scope);
@@ -356,10 +496,17 @@ export async function saveStandingApprovals(
   scope: Scope,
   standingApproval: {
     site: string | undefined;
+    commands?: string[];
     tools: NonNullable<ReturnType<typeof storedBatchActions>>;
   },
 ) {
-  const { site, tools } = standingApproval;
+  const { site, commands, tools } = standingApproval;
+  if (commands?.length) {
+    for (const command of commands) {
+      await saveStandingApproval(tx, scope, { matchKind: "command", matchValue: command });
+    }
+    return;
+  }
   // Saved where the member's confirmations apply in this Space: the account or its override.
   for (const tool of site ? [site] : tools) {
     const target =

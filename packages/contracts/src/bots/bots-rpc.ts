@@ -163,6 +163,9 @@ export const botsRpc = {
       .output(z.array(BotEmailRecipientSchema)),
     emailAddress: oc.input(botId).output(BotEmailAddressSchema),
     emailAddresses: oc.output(BotEmailAddressesSchema),
+    unlinkEmailAddress: oc
+      .input(botId.extend({ address: z.string().min(1).max(320) }))
+      .output(z.object({ ok: z.literal(true) })),
     claimEmailAddress: oc
       .input(z.object({ botId: Id, name: BotEmailNameSchema }))
       .output(z.object({ address: z.string() })),
@@ -183,8 +186,14 @@ export const botsRpc = {
     ),
     revealWebhookSecret: oc
       .input(botId)
-      // `url` is set when the deployment publishes its webhooks at a public address.
-      .output(z.object({ secret: z.string(), url: z.string().optional() })),
+      // `url` and `githubUrl` are set when the deployment publishes its webhooks at a public address.
+      .output(
+        z.object({
+          secret: z.string(),
+          url: z.string().optional(),
+          githubUrl: z.string().optional(),
+        }),
+      ),
   },
   botSections: {
     list: oc.output(z.array(BotSectionSchema)),

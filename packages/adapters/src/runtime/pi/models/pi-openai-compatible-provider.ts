@@ -28,7 +28,13 @@ import {
   ThinkingLevelSchema,
   withModelDefaults,
 } from "@rakazo/contracts";
-import { isAbortError, modelNameContainsSecret } from "@rakazo/core";
+import {
+  deadlineSignal,
+  isAbortError,
+  modelNameContainsSecret,
+  ResponseTooLargeError,
+  readBoundedJsonResponse,
+} from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { Dispatcher } from "undici";
 import { Agent } from "undici";
@@ -167,6 +173,14 @@ export function openAiCompatibleModel(
 
 let anthropicCatalog: ReturnType<typeof builtinModels> | undefined;
 
+export function compatibleMessagesModel(id: string) {
+  anthropicCatalog ??= builtinModels();
+  const model = anthropicCatalog.getModel("anthropic", id) as
+    | Model<"anthropic-messages">
+    | undefined;
+  return model?.api === "anthropic-messages" ? model : undefined;
+}
+
 /**
  * The built-in Anthropic catalog's thinking settings for the same model id, if any. Only the
  * thinking shape is copied: the catalog's other flags (mid-conversation effort and system
@@ -175,11 +189,8 @@ let anthropicCatalog: ReturnType<typeof builtinModels> | undefined;
 function anthropicCatalogThinking(
   id: string,
 ): Pick<Model<"anthropic-messages">, "compat" | "thinkingLevelMap"> {
-  anthropicCatalog ??= builtinModels();
-  const known = anthropicCatalog.getModel("anthropic", id) as
-    | Model<"anthropic-messages">
-    | undefined;
-  if (known?.api !== "anthropic-messages") return {};
+  const known = compatibleMessagesModel(id);
+  if (!known) return {};
   return {
     ...(known.compat?.forceAdaptiveThinking ? { compat: { forceAdaptiveThinking: true } } : {}),
     ...(known.thinkingLevelMap ? { thinkingLevelMap: known.thinkingLevelMap } : {}),
@@ -594,47 +605,31 @@ export async function readBoundedJson(
   opts?: { catalogProbe?: boolean },
 ): Promise<OpenAiCompatibleModelsResponse> {
   const { maxBytes } = modelsProbeLimits(opts?.catalogProbe);
-  const declaredSize = Number(response.headers.get("content-length") ?? 0);
-  if (declaredSize > maxBytes) {
-    await response.body?.cancel().catch(() => undefined);
-    throw new ConnectionSetupError(
-      `Model server response is too large. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
-    );
-  }
   if (!response.body) {
+    const declaredSize = Number(response.headers.get("content-length") ?? 0);
+    if (declaredSize > maxBytes) {
+      throw new ConnectionSetupError(
+        `Model server response is too large. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
+      );
+    }
     throw new ConnectionSetupError(
       `Model server returned an empty response. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
     );
   }
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let bytes = 0;
-  let text = "";
   try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > maxBytes) {
-        throw new ConnectionSetupError(
-          `Model server response is too large. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
-        );
-      }
-      text += decoder.decode(value, { stream: true });
-    }
+    return await readBoundedJsonResponse<OpenAiCompatibleModelsResponse>(response, maxBytes);
   } catch (error) {
-    await reader.cancel().catch(() => undefined);
+    if (error instanceof ResponseTooLargeError) {
+      throw new ConnectionSetupError(
+        `Model server response is too large. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
+      );
+    }
+    if (error instanceof SyntaxError) {
+      throw new ConnectionSetupError(
+        `Model server returned invalid JSON. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
+      );
+    }
     throw error;
-  } finally {
-    reader.releaseLock();
-  }
-  text += decoder.decode();
-  try {
-    return JSON.parse(text) as OpenAiCompatibleModelsResponse;
-  } catch {
-    throw new ConnectionSetupError(
-      `Model server returned invalid JSON. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
-    );
   }
 }
 
@@ -662,10 +657,7 @@ export async function verifyOpenAiCompatibleApiKey(
     response = await safeFetch(checkUrl, {
       headers: { Authorization: `Bearer ${input.apiKey.trim()}` },
       redirect: "error",
-      signal: AbortSignal.any([
-        AbortSignal.timeout(MODEL_CONNECT_TIMEOUT_MS),
-        ...(signal ? [signal] : []),
-      ]),
+      signal: deadlineSignal(MODEL_CONNECT_TIMEOUT_MS, signal),
     });
   } catch {
     throw new ConnectionSetupError("Could not verify the API key. Try again.");

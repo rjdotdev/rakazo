@@ -8,6 +8,7 @@ import {
   ActionAutoReviewSettingsSchema,
   ApprovalModeSchema,
   EffectiveApprovalTargetSchema,
+  isValidCommandRuleValue,
   parseConnectionToolRuleValue,
 } from "./approvals.js";
 import {
@@ -91,6 +92,9 @@ const approvalWriteInput = settingsScopeInput.extend({
   /** When supplied, edit only if this copy still applies in the same Space. */
   expectedTarget: EffectiveApprovalTargetSchema.optional(),
 });
+
+/** With a bot, the call reads or edits the rules the caller set for that bot alone. */
+const ruleBot = { botId: Id.optional() };
 
 const AppPermissionToolSchema = z.object({
   name: z.string(),
@@ -478,31 +482,40 @@ export const integrationsRpc = {
     },
   },
   approvalRules: {
-    list: oc.input(settingsScopeInput.optional()).output(z.array(ActionApprovalRuleSchema)),
+    list: oc
+      .input(settingsScopeInput.extend(ruleBot).optional())
+      .output(z.array(ActionApprovalRuleSchema)),
     effective: oc.input(z.object({})).output(
       z.object({
         target: EffectiveApprovalTargetSchema,
         rules: z.array(ActionApprovalRuleSchema),
         mode: ApprovalModeSchema,
+        awayMode: ApprovalModeSchema.optional(),
       }),
     ),
     set: oc
       .input(
         approvalWriteInput
           .extend({
+            ...ruleBot,
             effect: z.enum(["always_allow", "require_approval", "deny"]),
-            matchKind: z.enum(["tool", "connector", "site", "connection_tool"]),
+            matchKind: z.enum(["tool", "connector", "site", "connection_tool", "command"]),
             matchValue: z.string().trim().min(1),
           })
           .refine(
             ({ matchKind, matchValue }) =>
               matchKind !== "connection_tool" || Boolean(parseConnectionToolRuleValue(matchValue)),
             { path: ["matchValue"], error: "Invalid connection tool" },
+          )
+          .refine(
+            ({ matchKind, matchValue }) =>
+              matchKind !== "command" || isValidCommandRuleValue(matchValue),
+            { path: ["matchValue"], error: "Invalid shell command rule" },
           ),
       )
       .output(ActionApprovalRuleSchema),
     remove: oc
-      .input(approvalWriteInput.extend({ id: Id }))
+      .input(approvalWriteInput.extend({ ...ruleBot, id: Id }))
       .output(z.object({ ok: z.literal(true) })),
   },
   /**
@@ -524,6 +537,7 @@ export const integrationsRpc = {
       .input(
         approvalWriteInput.extend({
           mode: ApprovalModeSchema.optional(),
+          awayMode: ApprovalModeSchema.optional(),
           enabled: z.boolean().optional(),
           skipApprovals: z.boolean().optional(),
         }),

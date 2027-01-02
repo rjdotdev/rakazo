@@ -3,7 +3,11 @@ import { deferred, flush } from "@rakazo/core/test-async";
 import { router } from "expo-router";
 import { Alert } from "react-native";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { loadVerifiedScope, snapshotSessionToken } from "../../api/session";
+import { loadVerifiedScope } from "../../api/session";
+import { verifiedScope } from "../../api/verified-scope";
+import { artifactCacheSession } from "../../artifacts/artifact-cache-session";
+import type { SavedChatsScope } from "../../inbox/saved-chats";
+import { currentSavedChatsScope } from "../../inbox/saved-chats";
 import { hasSavedUnsentSends } from "./outbox-disk";
 import type { SendAttempt } from "./thread-feedback";
 import {
@@ -13,9 +17,19 @@ import {
   sendWaitingMessages,
   unsentSendsReadable,
 } from "./thread-feedback";
-import { prepareUnsentSends, startUnsentSends, unsentSendsRestored } from "./unsent-sends";
+import {
+  prepareUnsentSends,
+  startUnsentSends,
+  tryPrepareUnsentSendsSync,
+  unsentSendsRestored,
+} from "./unsent-sends";
 
-const session = vi.hoisted(() => ({ generation: 1, ready: 1, listener: () => {} }));
+const session = vi.hoisted(() => ({
+  generation: 1,
+  ready: 1,
+  spaceId: "space-a" as string | null,
+  listener: () => {},
+}));
 vi.mock("react-native", () => ({
   Alert: { alert: vi.fn() },
   AppState: { addEventListener: () => ({ remove: () => {} }) },
@@ -24,13 +38,23 @@ vi.mock("../../api/api", () => ({
   currentApiBase: () => "https://api.example.test",
   isServerReachable: vi.fn(),
   passwordChangeInFlight: () => false,
-  selectedSpaceId: () => "space-a",
+  selectedSpaceId: () => session.spaceId,
   subscribeServerReachable: () => () => {},
 }));
 vi.mock("../../artifacts/artifact-cache-session", () => ({
-  artifactCacheSession: async () => "ns-a",
+  artifactCacheSession: vi.fn(async () => "ns-a"),
 }));
-vi.mock("../../api/verified-scope", () => ({}));
+vi.mock("../../inbox/saved-chats", () => ({
+  currentSavedChatsScope: vi.fn((): SavedChatsScope | null => null),
+}));
+vi.mock("../../api/verified-scope", () => ({
+  verifiedScope: vi.fn(async () => ({
+    apiBase: "https://api.example.test",
+    userId: "user-a",
+    spaceId: session.spaceId ?? "space-a",
+    selectionId: session.spaceId,
+  })),
+}));
 vi.mock("./outbox-disk", () => ({ outboxDisk: {}, hasSavedUnsentSends: vi.fn(() => false) }));
 vi.mock("../../api/session", () => ({
   currentReadySessionGeneration: () => session.ready,
@@ -42,7 +66,6 @@ vi.mock("../../api/session", () => ({
     spaceId: "space-a",
     selectionId: "space-a",
   })),
-  snapshotSessionToken: vi.fn(async () => ({ ok: true, value: "fake-token" })),
   subscribeSessionGeneration: (listener: () => void) => {
     session.listener = listener;
     return () => {};
@@ -61,7 +84,11 @@ const { notDelivered, scope: currentOutboxScope } =
 function attempt(error: string): SendAttempt {
   return { error } as SendAttempt;
 }
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  session.spaceId = "space-a";
+  vi.mocked(currentSavedChatsScope).mockReturnValue(null);
+});
 describe("notDelivered", () => {
   it("leaves image confirmation to the contextual choices without a generic modal", () => {
     notDelivered({
@@ -113,6 +140,7 @@ describe("startUnsentSends", () => {
     session.generation = session.ready = 40;
     vi.mocked(hasUnsentSends).mockReturnValue(false);
     vi.mocked(loadVerifiedScope).mockRejectedValueOnce(new Error("signed out"));
+    vi.mocked(hasSavedUnsentSends).mockReturnValueOnce(true);
     const stop = startUnsentSends();
     await vi.waitFor(() => expect(loadVerifiedScope).toHaveBeenCalled());
     await expect(unsentSendsRestored()).resolves.toBe(false);
@@ -155,10 +183,28 @@ describe("unsentSendsRestored", () => {
     await expect(unsentSendsRestored()).resolves.toBe(true);
   });
 
-  it("reports an unknown queue when a signed-in restore fails", async () => {
+  it("treats a failed restore as known when the saved queue on disk is empty", async () => {
     session.generation = 21;
-    vi.mocked(loadVerifiedScope).mockRejectedValueOnce(new Error("store unreadable"));
-    await expect(prepareUnsentSends()).rejects.toThrow("store unreadable");
+    vi.mocked(loadVerifiedScope).mockRejectedValueOnce(new Error("offline"));
+    await expect(prepareUnsentSends()).rejects.toThrow("offline");
+    await expect(unsentSendsRestored()).resolves.toBe(true);
+  });
+
+  it("reports an unknown queue when a restore fails while messages wait on disk", async () => {
+    session.generation = 22;
+    vi.mocked(loadVerifiedScope).mockRejectedValueOnce(new Error("offline"));
+    vi.mocked(hasSavedUnsentSends).mockReturnValueOnce(true);
+    await expect(prepareUnsentSends()).rejects.toThrow("offline");
+    await expect(unsentSendsRestored()).resolves.toBe(false);
+  });
+
+  it("reports an unknown queue when a restore fails and the saved queue cannot be read", async () => {
+    session.generation = 30;
+    vi.mocked(loadVerifiedScope).mockRejectedValueOnce(new Error("offline"));
+    vi.mocked(hasSavedUnsentSends).mockImplementationOnce(() => {
+      throw new Error("OUTBOX_STORAGE_UNAVAILABLE");
+    });
+    await expect(prepareUnsentSends()).rejects.toThrow("offline");
     await expect(unsentSendsRestored()).resolves.toBe(false);
   });
 
@@ -178,55 +224,19 @@ describe("unsentSendsRestored", () => {
     await expect(unsentSendsRestored()).resolves.toBe(true);
   });
 
-  it("treats a failed restore as known once the session is gone", async () => {
-    session.generation = 27;
-    vi.mocked(loadVerifiedScope).mockRejectedValueOnce(new Error("store unreadable"));
-    await expect(prepareUnsentSends()).rejects.toThrow("store unreadable");
-    await expect(unsentSendsRestored()).resolves.toBe(false);
-    vi.mocked(snapshotSessionToken).mockResolvedValueOnce({ ok: true, value: "" });
-    await expect(unsentSendsRestored()).resolves.toBe(true);
-  });
-
-  it("follows a restore that starts while the session is read", async () => {
-    session.generation = 28;
-    vi.mocked(loadVerifiedScope).mockRejectedValueOnce(new Error("store unreadable"));
-    await expect(prepareUnsentSends()).rejects.toThrow("store unreadable");
-    const sessionRead = deferred<{ ok: true; value: string }>();
-    vi.mocked(snapshotSessionToken).mockReturnValueOnce(sessionRead.promise);
-    const restored = unsentSendsRestored();
-    await flush();
-    // A reachability retry restores the queue while the session is still being read.
-    await prepareUnsentSends();
-    sessionRead.resolve({ ok: true, value: "fake-token" });
-    await expect(restored).resolves.toBe(true);
-  });
-
-  it("treats a failed restore while signed out as an empty queue", async () => {
-    session.generation = 22;
-    vi.mocked(loadVerifiedScope).mockRejectedValueOnce(new Error("signed out"));
-    vi.mocked(snapshotSessionToken).mockResolvedValueOnce({ ok: true, value: "" });
-    await expect(prepareUnsentSends()).rejects.toThrow("signed out");
-    await expect(unsentSendsRestored()).resolves.toBe(true);
-  });
-
-  it("reports an unknown queue when signed out with messages a rejected session left on disk", async () => {
-    session.generation = 29;
-    vi.mocked(loadVerifiedScope).mockRejectedValueOnce(new Error("signed out"));
-    vi.mocked(snapshotSessionToken).mockResolvedValueOnce({ ok: true, value: "" });
-    vi.mocked(hasSavedUnsentSends).mockReturnValueOnce(true);
-    await expect(prepareUnsentSends()).rejects.toThrow("signed out");
-    await expect(unsentSendsRestored()).resolves.toBe(false);
-  });
-
-  it("reports an unknown queue when signed out and the saved queue cannot be read", async () => {
-    session.generation = 30;
-    vi.mocked(loadVerifiedScope).mockRejectedValueOnce(new Error("signed out"));
-    vi.mocked(snapshotSessionToken).mockResolvedValueOnce({ ok: true, value: "" });
-    vi.mocked(hasSavedUnsentSends).mockImplementationOnce(() => {
-      throw new Error("OUTBOX_STORAGE_UNAVAILABLE");
+  it("retries when the selected space changes mid-restore during an account switch", async () => {
+    session.generation = 31;
+    session.spaceId = null;
+    vi.mocked(loadVerifiedScope).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    vi.mocked(verifiedScope).mockImplementationOnce(async () => {
+      // Account switch restores the session token before restoring the saved Space.
+      session.spaceId = "space-b";
+      throw new Error("Something went wrong. Try again.");
     });
-    await expect(prepareUnsentSends()).rejects.toThrow("signed out");
-    await expect(unsentSendsRestored()).resolves.toBe(false);
+    await prepareUnsentSends();
+    expect(restoreUnsentSends).toHaveBeenCalledOnce();
+    expect(currentOutboxScope()?.spaceId).toBe("space-b");
+    await expect(unsentSendsRestored()).resolves.toBe(true);
   });
 
   it("follows a restore that replaces the awaited one", async () => {
@@ -274,4 +284,54 @@ it("keeps an in-flight receipt valid across overlapping restores of the same sco
   delayed.resolve(saved);
   await first;
   expect(currentOutboxScope()).toBe(dispatched);
+});
+
+describe("synchronous scope reuse", () => {
+  it("reuses currentSavedChatsScope without Keychain reads or rpc('me') when it matches", async () => {
+    session.generation = 60;
+    session.spaceId = null;
+    vi.mocked(currentSavedChatsScope).mockReturnValue({
+      apiBase: "https://api.example.test",
+      userId: "user-a",
+      spaceId: "space-default",
+      sessionGeneration: 60,
+      selectionId: null,
+      namespace: "ns-sync",
+    });
+
+    expect(tryPrepareUnsentSendsSync()).toBe(true);
+    expect(loadVerifiedScope).not.toHaveBeenCalled();
+    expect(verifiedScope).not.toHaveBeenCalled();
+    expect(artifactCacheSession).not.toHaveBeenCalled();
+    expect(restoreUnsentSends).toHaveBeenCalledOnce();
+    expect(currentOutboxScope()).toMatchObject({
+      apiBase: "https://api.example.test",
+      userId: "user-a",
+      spaceId: "space-default",
+      cacheSession: "ns-sync",
+    });
+    await expect(unsentSendsRestored()).resolves.toBe(true);
+
+    // Repeating prepareUnsentSends on the default Space stays synchronous too.
+    vi.mocked(currentSavedChatsScope).mockReturnValue(null);
+    await prepareUnsentSends();
+    expect(loadVerifiedScope).not.toHaveBeenCalled();
+    expect(verifiedScope).not.toHaveBeenCalled();
+  });
+
+  it("falls back to async verification when currentSavedChatsScope is for another Space or session", () => {
+    session.generation = 61;
+    session.spaceId = "space-b";
+    vi.mocked(currentSavedChatsScope).mockReturnValue({
+      apiBase: "https://api.example.test",
+      userId: "user-a",
+      spaceId: "space-a",
+      sessionGeneration: 61,
+      selectionId: "space-a",
+      namespace: "ns-a",
+    });
+
+    expect(tryPrepareUnsentSendsSync()).toBe(false);
+    expect(restoreUnsentSends).not.toHaveBeenCalled();
+  });
 });

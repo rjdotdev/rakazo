@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -21,6 +21,7 @@ type Rule = {
 const state = vi.hoisted(() => ({
   rpc: vi.fn(),
   spaceId: undefined as string | undefined,
+  bot: {} as { botId?: string; name?: string },
   selectedSpace: "space-selected",
   settings: { mode: "ask", enabled: false, skipApprovals: false, checkerAvailable: false },
   rules: [] as Rule[],
@@ -58,7 +59,7 @@ vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("expo-router", () => ({
   useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
-  useLocalSearchParams: () => ({ spaceId: state.spaceId }),
+  useLocalSearchParams: () => ({ spaceId: state.spaceId, ...state.bot }),
   useNavigation: () => ({
     setOptions: (options: {
       unstable_headerRightItems?: () => typeof state.headerItems;
@@ -80,6 +81,7 @@ vi.mock("react-native", () => ({
   ScrollView: element("div"),
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: element("p"),
+  useWindowDimensions: () => ({ fontScale: 1, width: 390, height: 844 }),
   View: element("div"),
 }));
 vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: element("div") }));
@@ -216,6 +218,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   queryClient.clear();
   state.spaceId = undefined;
+  state.bot = {};
   state.selectedSpace = "space-selected";
   state.settings = { mode: "ask", enabled: false, skipApprovals: false, checkerAvailable: false };
   state.rules = [];
@@ -261,6 +264,38 @@ it("lists only the rules, grouped by what they do; the mode is a row in settings
   ]);
 });
 
+it("edits and adds the rules for one bot, every site included", async () => {
+  state.bot = { botId: "bot-1", name: "Scout" };
+  state.settings = { ...state.settings, mode: "never" };
+  await render();
+  expect(container.textContent).toContain("No rules yet");
+  expect(container.textContent).toContain("Only Block rules apply in Never ask.");
+  await act(async () => state.headerItems[0]!.onPress());
+  expect(state.router.push).toHaveBeenCalledWith({
+    pathname: "/approval-rule-add",
+    params: { spaceId: undefined, botId: "bot-1" },
+  });
+  await renderPicker();
+  await press(tool("Every site"));
+  const target = { botId: "bot-1", matchKind: "site", matchValue: "*" };
+  expect(state.rpc).toHaveBeenCalledWith(
+    "approvalRules/set",
+    { ...target, effect: "require_approval" },
+    expect.anything(),
+  );
+  state.rules = [
+    rule({ id: "site", effect: "require_approval", matchKind: "site", matchValue: "*" }),
+  ];
+  queryClient.clear();
+  await render();
+  await press(menuButton("Every site", "Always allow"));
+  expect(state.rpc).toHaveBeenCalledWith(
+    "approvalRules/set",
+    { ...target, effect: "always_allow" },
+    expect.anything(),
+  );
+});
+
 it("moves and removes rules, keeping legacy category rules removable only", async () => {
   state.rules = [
     rule({ id: "tool", matchValue: "send_email" }),
@@ -301,12 +336,12 @@ it("moves and removes rules, keeping legacy category rules removable only", asyn
 
 it("offers Ask and Block, not Allow, for a tool a person approves every time", async () => {
   state.rules = [
-    rule({ id: "space", effect: "require_approval", matchValue: "set_child_instructions" }),
+    rule({ id: "space", effect: "require_approval", matchValue: "suggest_approval_rule" }),
   ];
   await render();
-  expect(menuButton("Set child instructions", "Always ask")).toBeDefined();
-  expect(menuButton("Set child instructions", "Blocked")).toBeDefined();
-  expect(menuButton("Set child instructions", "Always allow")).toBeUndefined();
+  expect(menuButton("Suggest approval rule", "Always ask")).toBeDefined();
+  expect(menuButton("Suggest approval rule", "Blocked")).toBeDefined();
+  expect(menuButton("Suggest approval rule", "Always allow")).toBeUndefined();
 });
 
 it("dims every rule but blocks in Never ask, where only blocks apply", async () => {

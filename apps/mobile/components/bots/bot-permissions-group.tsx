@@ -1,11 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import { botAllowsUserComputer, withBotUserComputer } from "@rakazo/contracts";
-import { SettingsGroup, SettingsSwitch } from "../settings/settings-group";
+import type { usePrimaryBotSettings } from "../../lib/bots/bot-setting";
+import { SettingsGroup, SettingsRow, SettingsSwitch } from "../settings/settings-group";
 
 export function BotPermissionsGroup({
   disabledBuiltinTools,
   onDisabledBuiltinToolsChange,
   dailyCheckIns,
+  canBePrimary,
+  assistant,
   showDailyCheckIns,
   onDailyCheckInsChange,
   crossSpaceCommunication,
@@ -13,11 +16,14 @@ export function BotPermissionsGroup({
   onCrossSpaceCommunicationChange,
   fleetManagement,
   onFleetManagementChange,
+  onOpenApprovalRules,
   disabled,
 }: {
   disabledBuiltinTools: readonly string[];
   onDisabledBuiltinToolsChange: (next: string[]) => void;
   dailyCheckIns: boolean;
+  canBePrimary?: boolean;
+  assistant: ReturnType<typeof usePrimaryBotSettings>;
   showDailyCheckIns: boolean;
   onDailyCheckInsChange: (value: boolean) => void;
   crossSpaceCommunication: boolean;
@@ -25,6 +31,7 @@ export function BotPermissionsGroup({
   onCrossSpaceCommunicationChange: (value: boolean) => void;
   fleetManagement: boolean;
   onFleetManagementChange: (value: boolean) => void;
+  onOpenApprovalRules: () => void;
   disabled: boolean;
 }) {
   const { t } = useLingui();
@@ -38,6 +45,22 @@ export function BotPermissionsGroup({
           onDisabledBuiltinToolsChange(withBotUserComputer(disabledBuiltinTools, value))
         }
       />
+      {canBePrimary ? (
+        <SettingsSwitch
+          label={t`Primary bot`}
+          value={assistant.primary.value}
+          disabled={disabled || assistant.pending}
+          onChange={assistant.primary.set}
+        />
+      ) : null}
+      {assistant.primary.value ? (
+        <SettingsSwitch
+          label={t`Proactive suggestions`}
+          value={assistant.proactive.value}
+          disabled={disabled || assistant.pending}
+          onChange={assistant.proactive.set}
+        />
+      ) : null}
       {showDailyCheckIns ? (
         <SettingsSwitch
           label={t`Daily check-ins on unfinished work`}
@@ -60,6 +83,7 @@ export function BotPermissionsGroup({
         disabled={disabled}
         onChange={onFleetManagementChange}
       />
+      <SettingsRow title={t`Approval rules`} chevron="right" onPress={onOpenApprovalRules} />
     </SettingsGroup>
   );
 }

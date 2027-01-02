@@ -19,8 +19,10 @@ import {
 } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
+import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
+import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { ChatModelPicker } from "../chat/chat-model-picker";
 
 export function ComputerModePicker({
@@ -353,11 +355,23 @@ export function ToolsGroup({
   );
 }
 
+const ApprovalRulesSettings = lazyComponent(() =>
+  import("../../../components/settings/ApprovalRulesSettings").then(
+    (module) => module.ApprovalRulesSettings,
+  ),
+);
+
 export function PermissionsGroup({
   ids,
+  rulesBotId,
   allowsUserComputer,
   onAllowsUserComputerChange,
   dailyCheckIns,
+  canBePrimary,
+  isPrimary,
+  proactiveEnabled,
+  onPrimaryChange,
+  onProactiveChange,
   showDailyCheckIns,
   onDailyCheckInsChange,
   crossSpaceCommunication,
@@ -368,9 +382,16 @@ export function PermissionsGroup({
   disabled,
 }: {
   ids: string;
+  /** Left out while the settings are folded away. */
+  rulesBotId?: string;
   allowsUserComputer: boolean;
   onAllowsUserComputerChange: (checked: boolean) => void;
   dailyCheckIns: boolean;
+  canBePrimary?: boolean;
+  isPrimary?: boolean;
+  proactiveEnabled?: boolean;
+  onPrimaryChange: (next: boolean) => void;
+  onProactiveChange: (next: boolean) => void;
   showDailyCheckIns: boolean;
   onDailyCheckInsChange: (checked: boolean) => void;
   crossSpaceCommunication: boolean;
@@ -391,6 +412,24 @@ export function PermissionsGroup({
           disabled={disabled}
           onChange={onAllowsUserComputerChange}
         />
+        {canBePrimary ? (
+          <SwitchRow
+            id={`${ids}-primary`}
+            label={<Trans>Primary bot</Trans>}
+            checked={isPrimary ?? false}
+            disabled={disabled}
+            onChange={onPrimaryChange}
+          />
+        ) : null}
+        {isPrimary ? (
+          <SwitchRow
+            id={`${ids}-proactivity`}
+            label={<Trans>Proactive suggestions</Trans>}
+            checked={proactiveEnabled ?? false}
+            disabled={disabled}
+            onChange={onProactiveChange}
+          />
+        ) : null}
         {showDailyCheckIns ? (
           <SwitchRow
             id={`${ids}-daily-check-ins`}
@@ -417,6 +456,15 @@ export function PermissionsGroup({
           onChange={onFleetManagementChange}
         />
       </SettingsCard>
+      {rulesBotId ? (
+        <div className="mt-4">
+          <ErrorBoundary fallback={<SectionLoadFailed />}>
+            <Suspense fallback={null}>
+              <ApprovalRulesSettings botId={rulesBotId} />
+            </Suspense>
+          </ErrorBoundary>
+        </div>
+      ) : null}
     </PanelSection>
   );
 }

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
 import { FakeSandboxProvider } from "@rakazo/adapters";
+import { MAX_PASSWORD_LENGTH, MIN_FIRST_ACCOUNT_PASSWORD_LENGTH } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { bootstrapUserSpace, runAsSystem } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -256,6 +257,33 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
     expect((await claim(token)).status).toBe(204);
   });
 
+  it("identifies a password outside the length bounds without consuming the link", async () => {
+    const token = await issueToken();
+    const short = await claim(token, {
+      email: account.email,
+      password: "a".repeat(MIN_FIRST_ACCOUNT_PASSWORD_LENGTH - 1),
+    });
+    expect(short.status).toBe(400);
+    expect(await short.json()).toEqual({
+      code: "PASSWORD_TOO_SHORT",
+      minLength: MIN_FIRST_ACCOUNT_PASSWORD_LENGTH,
+    });
+    const long = await claim(token, {
+      email: account.email,
+      password: "a".repeat(MAX_PASSWORD_LENGTH + 1),
+    });
+    expect(long.status).toBe(400);
+    expect(await long.json()).toEqual({ code: "PASSWORD_TOO_LONG" });
+    expect(
+      (
+        await claim(token, {
+          email: account.email,
+          password: "a".repeat(MIN_FIRST_ACCOUNT_PASSWORD_LENGTH),
+        })
+      ).status,
+    ).toBe(204);
+  });
+
   it("honors the configured password breach check", async () => {
     const breachedPassword = "fake-breached-password-123";
     // The synthetic breach-service response for the test password above.
@@ -314,6 +342,17 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
     const session = cookiesFrom(await post("sign-in/email", credentials));
     expect(await useProvider("link-social", hostedEmail, session)).toBe("/app");
     expect(await useProvider("sign-in/social", hostedEmail)).toBe("/app");
+  });
+
+  it("keeps an unconfirmed first account closed to provider sign-in after its admin grant is revoked", async () => {
+    expect((await claim(await issueToken(), { email: hostedEmail, password })).status).toBe(204);
+    await runAsSystem("revoke the first account's admin grant", () =>
+      handles.prisma.user.update({
+        where: { email: hostedEmail },
+        data: { serverAdmin: false },
+      }),
+    );
+    expect(await useProvider("sign-in/social", hostedEmail)).toContain("error=account_not_linked");
   });
 
   it("sends the first account no sign-in email until its owner confirms the address", async () => {

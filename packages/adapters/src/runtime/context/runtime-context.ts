@@ -49,12 +49,12 @@ import {
 import type { LastCacheRequest, Size, TurnCache, TurnDiagnostic } from "./turn-cache.js";
 import {
   COMPACTED_LEAD,
+  makeCheckpointProof,
   makeTurnCache,
   REBUILD_HEADROOM,
   REBUILD_MAX_STALE_IMAGES,
   REBUILD_MIN_SAVED_TOKENS,
   rebuildPaysOff,
-  turnDigest,
   UNCACHED_REBUILD_MIN_SAVED_TOKENS,
   warmHistory,
 } from "./turn-cache.js";
@@ -88,7 +88,7 @@ const RECENT_TOOL_RESULTS_TO_KEEP = 3;
  * window so a large window does not mean re-sending every result on every call; a shortened one
  * keeps its recovery notice.
  */
-const WHOLE_TOOL_RESULTS_MAX_TOKENS = 16_384;
+const WHOLE_TOOL_RESULTS_MAX_TOKENS = 8_192;
 
 const accountSalt = randomBytes(32);
 const sharedCacheTracker = new ContextCacheTracker(() => Date.now());
@@ -193,7 +193,7 @@ export function createRuntimeContextPolicy(
   request: AgentRunRequest,
   context?: Partial<AdapterContext>,
   options: {
-    checkpointProof?: Pick<TurnCache, "count" | "digest" | "startedAt">;
+    checkpointProof?: Pick<TurnCache, "count" | "digest" | "startedAt" | "diagnostics">;
     cacheTracker?: ContextCacheTracker;
     imageTokens?: ContextBudget["imageTokens"];
     credentialScope?: string;
@@ -977,11 +977,7 @@ export function createRuntimeContextPolicy(
     },
     checkpointProof() {
       if (!lastRequest || !sent?.messages.length) return;
-      return {
-        count: sent.messages.length,
-        startedAt: lastRequest.startedAt,
-        digest: turnDigest(request.model, lastRequest.model, sent.head, sent.messages.map(hash)),
-      };
+      return makeCheckpointProof(request, lastRequest, sent, hash);
     },
     turnCache(): TurnCache | undefined {
       if (!lastRequest || !sent?.messages.length) return;

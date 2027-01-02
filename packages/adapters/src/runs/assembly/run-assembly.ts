@@ -1,8 +1,7 @@
 import { withReadCache } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { resolveRunMediaSources } from "../../media/media-sources.js";
-import { hostedMediaWithinAllowance } from "../../media/media-usage.js";
-import { isMeetingChat, recentChatMeetings } from "../../meetings/meeting-chat.js";
+import { meetingChatOf, recentChatMeetings } from "../../meetings/meeting-chat.js";
 import { recentMeetingContext } from "../../meetings/meeting-chat.prompt.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
@@ -11,16 +10,20 @@ import { takeoverCheckpointOf } from "../turn/takeover-resume.js";
 import type { AssemblyTiming } from "./assembly-timing.js";
 import { assemblyTiming } from "./assembly-timing.js";
 import {
-  preloadRunMetadata,
   prepareRunComputer,
   resolveRunCapabilities,
   selectRunTools,
   startTurnModel,
 } from "./run-assembly-capabilities.js";
-import { buildTurnPrompt, createRunContext } from "./run-assembly-context.js";
+import { buildTurnPrompt, createRunContext, loadPromptHistory } from "./run-assembly-context.js";
 import { loadTurnContext, readThreadHistory } from "./run-assembly-history.js";
 import type { ConnectedRun } from "./run-assembly-records.js";
-import { connectRun, loadRunRecords, loadSavedTurn } from "./run-assembly-records.js";
+import {
+  connectRun,
+  loadRunRecords,
+  loadSavedTurn,
+  preloadRunMetadata,
+} from "./run-assembly-records.js";
 import { loadComputerInstructions } from "./run-computer-instructions.js";
 import { loadDeviceAccess } from "./run-device-access.js";
 import { loadModelFallbacks } from "./run-model-fallbacks.js";
@@ -51,7 +54,7 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
   const records = await loadRunRecords(services, hold, { saved, timing });
   // These reads depend only on the authorized records. Start them alongside
   // connector setup. Observe early failures even if setup stops before the join.
-  const meetingChat = isMeetingChat(hold.run, records.thread, records.sourceMessage);
+  const meetingChat = meetingChatOf(hold.run, records.thread, records.sourceMessage);
   const preloadedMetadata = preloadRunMetadata(hold, records);
   void bestEffort("preload run metadata", preloadedMetadata);
   const auxiliary = Promise.all([
@@ -59,15 +62,15 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
       ? timing.measure("meetings", () =>
           bestEffort(
             "load recent meetings for direct chat",
-            recentChatMeetings(hold.deps.prisma, hold.run),
+            recentChatMeetings(hold.deps.prisma, meetingChat),
           ).then((rows) => rows ?? []),
         )
       : Promise.resolve([]),
     hold.deps.artifacts
       ? timing.measure("media", () =>
-          hostedMediaWithinAllowance(hold.deps.prisma, services.mediaGeneration).then(
-            (mediaGeneration) =>
-              resolveRunMediaSources({ ...hold.deps, mediaGeneration }, hold.run),
+          resolveRunMediaSources(
+            { ...hold.deps, mediaGeneration: services.mediaGeneration },
+            hold.run,
           ),
         )
       : Promise.resolve({}),
@@ -81,8 +84,8 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
   );
   const deviceAccess = loadDeviceAccess(hold, records, connected);
   void bestEffort("prepare device access", deviceAccess);
-  const thread = await history;
-  timing.stage("turn_context");
+  // Model setup only needs records and run.started; start it before awaiting history so
+  // model checks overlap with history loading and decryption.
   const modelPromise = timing.measure("model_start", () =>
     startTurnModel(hold, { saved, records }),
   );
@@ -90,12 +93,27 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
     "start turn model",
     modelPromise.then((started) => started?.recordModelWrite),
   );
+  const thread = await history;
+  timing.stage("turn_context");
   const turnContext = await loadTurnContext(hold, { records, connected, thread, timing });
   timing.stage("model");
   const model = await modelPromise;
   if (!model) return;
   timing.stage("computer");
   const computer = await prepareRunComputer(hold, { records, connected, turnContext, model });
+  // Recent turn images and checkpoint answers depend only on history, model, and computer vision;
+  // start loading them now so object-storage reads overlap with capability and tool setup.
+  const promptHistory = loadPromptHistory(hold, {
+    timing,
+    saved,
+    records,
+    connected,
+    thread,
+    turnContext,
+    model,
+    computer,
+  });
+  void bestEffort("load prompt history", promptHistory);
   timing.stage("capabilities_media");
   const preloaded = await preloadedMetadata;
   const [capabilities, [meetings, media]] = await Promise.all([
@@ -140,6 +158,7 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
     saved,
     records,
     connected,
+    thread,
     turnContext,
     model,
     computer,
@@ -165,6 +184,7 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
         tools,
         ctx,
         preloaded,
+        promptHistory,
         meetingContext: recentMeetingContext(
           meetings,
           tools.tools.some(({ name }) => name === READ_MEETING_TRANSCRIPT),
