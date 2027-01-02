@@ -6,7 +6,6 @@ import { startPeriodicSweep } from "../http/periodic-sweep.js";
 import { unsubscribeUrl } from "./marketing-email.js";
 import { sendReferralEmails } from "./referral-email.js";
 
-const _DAY = 86_400_000;
 const now = new Date("2026-10-29T12:00:00Z");
 const secret = "test-auth-secret-at-least-32-characters";
 const origin = "https://app.example.com";

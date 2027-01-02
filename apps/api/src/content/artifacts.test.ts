@@ -30,23 +30,6 @@ const actor: Actor = {
   isDeploymentOwner: false,
 };
 
-function _listRow(id: string, familyId: string, createdAt = "2026-09-01T00:00:00.000Z") {
-  return {
-    id,
-    familyId,
-    botId: "bot-1",
-    groupId: null,
-    runId: null,
-    name: familyId,
-    description: null,
-    mimeType: "text/markdown",
-    size: 12,
-    version: 1,
-    createdAt: new Date(createdAt),
-    versionCount: 1,
-  };
-}
-
 function cursor(input: { createdAt: string; id: string; botId: string | null; asOf?: string }) {
   return `v1.${Buffer.from(
     JSON.stringify({

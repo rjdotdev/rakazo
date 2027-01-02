@@ -27,12 +27,6 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
   deleteEmptyOrganization: vi.fn(async () => undefined),
   releaseOrganizationDeletionClaim: vi.fn(async () => undefined),
   recordAuditEvent: vi.fn(async () => undefined),
-  assertNoOwnedOrganizationWithMembers: vi.fn(async () => undefined),
-  claimSpacesLeavingWithAccount: vi.fn(),
-  deletePageShareSecrets: vi.fn(async () => []),
-  leaveInvitedSpaces: vi.fn(async () => []),
-  expireSpaceDeletionClaims: vi.fn(async () => undefined),
-  restoreSpaceDeletionClaims: vi.fn(async () => undefined),
 }));
 
 describe("deleteOrganization lease", () => {
