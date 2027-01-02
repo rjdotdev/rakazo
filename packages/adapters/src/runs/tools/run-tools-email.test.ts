@@ -380,7 +380,7 @@ describe("read_email", () => {
 
     expect(names(true)).toContain("read_email");
     expect(names(false)).not.toContain("read_email");
-    // What it returns is someone else's mail, so the run counts as having read outside content.
+    expect(toolRequiresApproval("read_email", false)).toBe(false);
   });
 });
 
@@ -456,7 +456,6 @@ describe("claim_email_address", () => {
       domain?: string;
       runUserId?: string;
       raceTo?: string;
-      tainted?: boolean;
       approved?: boolean;
     } = {},
   ) {
@@ -489,7 +488,7 @@ describe("claim_email_address", () => {
       },
       bot: { id: "bot-1", userId: "owner-1" },
       run: { userId: options.runUserId ?? "owner-1" },
-      state: { tainted: Boolean(options.tainted) },
+      state: {},
       runId: "run-1",
       trust: { receivedOutsideMessage: async () => false },
     };
@@ -516,12 +515,6 @@ describe("claim_email_address", () => {
       error: "You already have an address, and it can't change.",
       address: "scout@bots.test",
     });
-  });
-
-  it("claims after outside content too; the approval mode decides whether it asks", async () => {
-    const { call } = claimRun({ tainted: true });
-
-    expect(await call({ name: "scout" })).toEqual({ address: "scout@bots.test" });
   });
 
   it("tells a claim that lost a race to another name what the bot got", async () => {

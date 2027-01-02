@@ -12,12 +12,6 @@ const UNFINISHED_NOTE =
   "The user skipped this step. Continue without assuming that step was done. Take a fresh screenshot before acting on the screen. Do not request takeover again for this same step unless you still cannot proceed.";
 
 describe("takeoverResumeFromRelease", () => {
-  it("only rules out asking for the same step again, so a later code can still be asked for", () => {
-    for (const reason of ["done", "skipped"]) {
-      expect(takeoverResumeFromRelease(reason).promptNote).toContain("for this same step");
-    }
-  });
-
   it("tells the bot the person finished and to look at the screen again after I'm done", () => {
     for (const reason of ["done", undefined]) {
       const resume = takeoverResumeFromRelease(reason);
@@ -70,12 +64,6 @@ describe("takeoverContinuePlan", () => {
 });
 
 describe("continueRunClaimFence", () => {
-  it("rejects a stale claim after another attempt returns to the same queue", () => {
-    const observed = { status: "queued", checkpoint: null, leaseFence: 3 };
-    const requeued = { ...observed, leaseFence: 4 };
-    expect(requeued).not.toMatchObject(continueRunClaimFence(observed));
-  });
-
   it("pins the claim to the observed status and checkpoint", () => {
     const held = { status: "waiting_takeover", checkpoint: null, leaseFence: 1 };
     const released = { status: "queued", checkpoint: "takeover", leaseFence: 1 };

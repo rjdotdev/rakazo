@@ -1,3 +1,4 @@
+import { MISSING_MODEL_RUN_ERROR } from "@rakazo/core";
 import { afterEach, expect, it, vi } from "vitest";
 import { serializeModelSecret } from "../../models/model-secret.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
@@ -120,5 +121,7 @@ it("fails rather than reach another provider when the Space's locked model can't
       allowedTools: null,
     }),
   };
-  await expect(resolveRunModel(deps, { ...owner, botId: "bot-a" })).rejects.toThrow();
+  await expect(resolveRunModel(deps, { ...owner, botId: "bot-a" })).rejects.toThrow(
+    MISSING_MODEL_RUN_ERROR,
+  );
 });

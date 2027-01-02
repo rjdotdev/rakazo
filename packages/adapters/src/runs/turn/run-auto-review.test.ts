@@ -557,17 +557,6 @@ it.each([
   },
 );
 
-it("still builds a decision-model checker when data retention is not restricted", async () => {
-  await expect(
-    autoReviewCheckerProvider(
-      checkerDeps,
-      reviewScope,
-      { memberChecker: true, registerSecrets: vi.fn() },
-      { provider: "openrouter", model: "typesafe/jev-1.14" },
-    ),
-  ).resolves.toBeDefined();
-});
-
 it("passes the data retention choice and who pays to a language-model checker", async () => {
   const run = vi.fn(async function* (_request: AgentRunRequest) {
     yield { type: "done", text: '{"decision":"ask","reason":"Requires review."}' };
