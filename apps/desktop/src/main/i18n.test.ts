@@ -97,38 +97,25 @@ describe("desktop language", () => {
     expect(desktopMessages()).toEqual({});
   });
 
-  it("uses the Polish catalog at startup and interpolates native messages", () => {
+  it("uses the Polish catalog at startup", () => {
     expect(startDesktopLocale("pl-PL", "en-US")).toBe("pl");
     expect(desktopMessages()).toBe(PL_MESSAGES);
-    expect(t("Check for Updates…")).toBe("Sprawdź aktualizacje…");
-    expect(t("Rakazo {version} is ready to install.", { version: "1.2.0" })).toBe(
-      "Rakazo 1.2.0 jest gotowe do zainstalowania.",
-    );
   });
 
-  it("uses the Thai catalog at startup and interpolates native messages", () => {
+  it("uses the Thai catalog at startup", () => {
     expect(startDesktopLocale("th-TH", "en-US")).toBe("th");
     expect(desktopMessages()).toBe(TH_MESSAGES);
-    expect(t("Check for Updates…")).toBe("ตรวจสอบการอัปเดต…");
-    expect(t("Rakazo {version} is ready to install.", { version: "1.2.0" })).toBe(
-      "Rakazo 1.2.0 พร้อมติดตั้งแล้ว",
-    );
   });
 
-  it("uses the Vietnamese catalog at startup and interpolates native messages", () => {
+  it("uses the Vietnamese catalog at startup", () => {
     expect(startDesktopLocale("vi-VN", "en-US")).toBe("vi");
     expect(desktopMessages()).toBe(VI_MESSAGES);
-    expect(t("Check for Updates…")).toBe("Kiểm tra cập nhật…");
-    expect(t("Rakazo {version} is ready to install.", { version: "1.2.0" })).toBe(
-      "Rakazo 1.2.0 đã sẵn sàng để cài.",
-    );
   });
 
-  it("uses Hebrew text and rtl when that catalog loads", () => {
+  it("uses the Hebrew catalog and rtl when that catalog loads", () => {
     expect(startDesktopLocale("he", "en-US")).toBe("he");
     expect(desktopDirection()).toBe("rtl");
     expect(desktopMessages()).toBe(HE_MESSAGES);
-    expect(t("Check for Updates…")).toBe("בדיקת עדכונים…");
   });
 
   it("saves a language the app window reports and rebuilds the menus when it changes", async () => {

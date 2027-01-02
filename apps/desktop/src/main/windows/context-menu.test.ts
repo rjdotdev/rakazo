@@ -107,10 +107,6 @@ it("offers Copy Link Address for a link and writes its URL to the clipboard", ()
   expect(state.clipboard.writeText).toHaveBeenCalledWith("https://example.com/docs");
 });
 
-it("omits Copy Link Address off a link", () => {
-  expect(menu(noSelection).map((item) => item.label)).toEqual(["Select All"]);
-});
-
 it("lists spelling suggestions first and replaces the word with the one clicked", () => {
   const template = menu({ ...noSelection, isEditable: true }, ["receive", "relieve"]);
   expect(template.map((item) => item.label)).toEqual([

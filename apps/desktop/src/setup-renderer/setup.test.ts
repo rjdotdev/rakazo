@@ -646,7 +646,7 @@ describe("setup", () => {
       language: "Polish",
       locale: { lang: "pl", dir: "ltr", messages: PL_MESSAGES } satisfies RakazoSetup["locale"],
       separator: ",",
-      template: "Pobrano {size}",
+      template: PL_MESSAGES["{size} downloaded"],
     },
   ])("formats installer download sizes in $language", async ({ locale, separator, template }) => {
     const ui = await boot(null, locale);
@@ -716,7 +716,7 @@ describe("setup", () => {
     const ui = await boot(null, { lang: "pl", dir: "ltr", messages: PL_MESSAGES });
     expect(document.documentElement.lang).toBe("pl");
     expect(document.documentElement.dir).toBe("ltr");
-    expect(document.querySelector("h1")?.textContent).toBe("Witaj w Rakazo");
+    expect(document.querySelector("h1")?.textContent).toBe(PL_MESSAGES["Welcome to Rakazo"]);
     expect(element("continue").textContent).toBe(PL_MESSAGES.Continue);
     expect(element("stack-details").getAttribute("aria-label")).toBe(
       PL_MESSAGES["Technical details"],
@@ -734,7 +734,7 @@ describe("setup", () => {
     ui.resolveCheck({ ok: true, url: "https://one.example" });
     await flush();
     expect(element("status").textContent).toBe(
-      "Rakazo odpowiedziało pod adresem https://one.example.",
+      PL_MESSAGES["Rakazo answered at {url}."].replace("{url}", "https://one.example"),
     );
 
     selectMode("new");
@@ -742,6 +742,8 @@ describe("setup", () => {
     ui.startResult.resolve({ ...stackState("pulling"), layerBytes: { layer: 2.5e6 } });
     await flush();
     expect(element("stack-phase").textContent).toBe(PL_MESSAGES["Downloading Rakazo…"]);
-    expect(element("stack-detail").textContent).toBe("Pobrano 3 MB");
+    expect(element("stack-detail").textContent).toBe(
+      PL_MESSAGES["{size} downloaded"].replace("{size}", "3 MB"),
+    );
   });
 });
