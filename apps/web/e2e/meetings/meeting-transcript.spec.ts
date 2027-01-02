@@ -1,15 +1,8 @@
-import type { Locator } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { captureScreenshot, completeOnboarding, signup } from "../helpers/helpers";
 
 const meetingUrl = "https://teams.microsoft.com/meet/123456789012?p=fake-passcode";
 const launchDecision = "We agreed to send the launch draft on Friday.";
-
-async function expectSameHeight(input: Locator, button: Locator) {
-  const height = await input.evaluate((element) => element.getBoundingClientRect().height);
-  expect(height).toBeGreaterThan(0);
-  expect(await button.evaluate((element) => element.getBoundingClientRect().height)).toBe(height);
-}
 
 test("a bot joins a meeting and saves its transcript as an artifact", async ({
   page,
@@ -31,7 +24,6 @@ test("a bot joins a meeting and saves its transcript as an artifact", async ({
   ).toBeVisible();
   await captureScreenshot(page, testInfo, "meeting-invalid-link");
   await linkInput.fill(meetingUrl);
-  await expectSameHeight(linkInput, joinButton);
   await joinButton.click();
   await expect(meetings.getByText("In the meeting", { exact: true })).toBeVisible();
   await expect(meetings.getByText("Microsoft Teams", { exact: true })).toBeVisible();

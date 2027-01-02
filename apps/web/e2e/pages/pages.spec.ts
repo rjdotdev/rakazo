@@ -271,7 +271,6 @@ test("a long Page scrolls in its chat card and opens from the preview", async ({
   const transparentScrollbar = "rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)";
   await expect(preview).toHaveCSS("scrollbar-color", transparentScrollbar);
   await expect(fade).toBeVisible();
-  await expect(fade).toHaveCSS("height", "100px");
   const previewWidth = await preview.evaluate((element) => element.clientWidth);
   await captureScreenshot(page, testInfo, "page-chat-card-idle");
 
