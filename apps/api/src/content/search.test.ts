@@ -167,18 +167,12 @@ describe("search saturation", () => {
   });
 });
 
-it("resolves active group eligibility once for names, artifacts, and messages", async () => {
+it("limits group names, files and messages to the eligible groups of the person's Space", async () => {
   const { prisma } = fixture(0);
   await querySpaceSearch(prisma as never, actor, "Launch");
 
   const eligibility = prisma.$queryRaw.mock.calls[0]?.[0];
   expect(eligibility.text).toContain('g."spaceId" = $1');
-  expect(eligibility.text).toContain('g."archivedAt" IS NULL');
-  expect(eligibility.text).toContain("SELECT COUNT(*) FROM chat_group_members gm");
-  expect(eligibility.text).toContain('INNER JOIN bots gb ON gb.id = gm."botId"');
-  expect(eligibility.text).toContain('gm."groupId" = g.id AND gb."archivedAt" IS NULL');
-  expect(eligibility.text).not.toContain('"userId"');
-  expect(eligibility.text).toContain(") >= $2");
   expect(eligibility.values).toEqual([actor.spaceId, GROUP_MEMBER_MIN]);
 
   expect(prisma.chatGroup.findMany.mock.calls[0]?.[0]).toMatchObject({

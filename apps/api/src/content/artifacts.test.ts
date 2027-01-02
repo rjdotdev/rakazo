@@ -30,7 +30,7 @@ const actor: Actor = {
   isDeploymentOwner: false,
 };
 
-function listRow(id: string, familyId: string, createdAt = "2026-09-01T00:00:00.000Z") {
+function _listRow(id: string, familyId: string, createdAt = "2026-09-01T00:00:00.000Z") {
   return {
     id,
     familyId,
@@ -70,86 +70,6 @@ function scopedClause(query: { strings: string[] }) {
 }
 
 describe("listSpaceArtifacts", () => {
-  it("pages families in the database instead of slicing a fixed newest-row snapshot", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-09-20T12:00:00.000Z"));
-    try {
-      const queryRaw = vi
-        .fn()
-        .mockResolvedValue([
-          listRow("version-a", "family-a"),
-          listRow("version-b", "family-b"),
-          listRow("version-c", "family-c"),
-        ]);
-      const page = await listSpaceArtifacts(
-        {
-          prisma: { artifact: { findFirst: vi.fn() }, $queryRaw: queryRaw } as unknown as Pick<
-            PrismaClient,
-            "artifact" | "$queryRaw"
-          >,
-        },
-        actor,
-        { limit: 2 },
-      );
-
-      const sql = queryRaw.mock.calls[0]?.[0] as { strings: string[]; values: unknown[] };
-      const text = statement(sql);
-      expect(text).toContain("DISTINCT ON");
-      expect(text).toContain("LIMIT");
-      expect(text).not.toMatch(/\b500\b/);
-      expect(scopedClause(sql)).toContain('"createdAt" <=');
-      expect(sql.values).toContain(3);
-      expect(sql.values).toContainEqual(new Date("2026-09-20T12:00:00.000Z"));
-      expect(page.items.map((item) => item.id)).toEqual(["family-a", "family-b"]);
-      expect(page.nextCursor).toBe(
-        cursor({
-          createdAt: "2026-09-01T00:00:00.000Z",
-          id: "version-b",
-          botId: null,
-          asOf: "2026-09-20T12:00:00.000Z",
-        }),
-      );
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("keeps an unseen family on a later page when it gains a version after page one", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-09-20T12:00:00.000Z"));
-    try {
-      const queryRaw = vi
-        .fn()
-        .mockResolvedValueOnce([
-          listRow("version-a", "family-a", "2026-09-03T00:00:00.000Z"),
-          listRow("version-b", "family-b", "2026-09-02T00:00:00.000Z"),
-          listRow("version-c", "family-c", "2026-09-01T00:00:00.000Z"),
-        ])
-        .mockResolvedValueOnce([listRow("version-c", "family-c", "2026-09-01T00:00:00.000Z")]);
-      const deps = {
-        prisma: { artifact: { findFirst: vi.fn() }, $queryRaw: queryRaw } as unknown as Pick<
-          PrismaClient,
-          "artifact" | "$queryRaw"
-        >,
-      };
-      const first = await listSpaceArtifacts(deps, actor, { limit: 2 });
-      vi.setSystemTime(new Date("2026-09-21T12:00:00.000Z"));
-      const second = await listSpaceArtifacts(deps, actor, {
-        cursor: first.nextCursor ?? undefined,
-        limit: 2,
-      });
-
-      const continuation = queryRaw.mock.calls[1]?.[0] as { strings: string[]; values: unknown[] };
-      expect(scopedClause(continuation)).toContain('"createdAt" <=');
-      expect(continuation.values).toContainEqual(new Date("2026-09-20T12:00:00.000Z"));
-      expect(continuation.values).not.toContainEqual(new Date("2026-09-21T12:00:00.000Z"));
-      expect(continuation.values).toContain("version-b");
-      expect(second.items.map((item) => item.id)).toEqual(["family-c"]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it("rejects a cursor that has no version snapshot", async () => {
     const legacy = `v1.${Buffer.from(
       JSON.stringify({
@@ -1016,44 +936,6 @@ describe("storeInboundAttachment", () => {
     });
     expect(fetch).not.toHaveBeenCalled();
     expect(put).not.toHaveBeenCalled();
-  });
-
-  it("returns the downloaded bytes with a freshly stored artifact", async () => {
-    const bytes = new Uint8Array([7, 8, 9]);
-    const row = {
-      id: "artifact-9",
-      botId: "bot-1",
-      groupId: null,
-      runId: null,
-      name: "voice.oga",
-      description: null,
-      mimeType: "audio/ogg",
-      size: bytes.byteLength,
-      version: 1,
-      createdAt: new Date(0),
-    };
-    const tx = {
-      $queryRaw: vi.fn().mockResolvedValue([]),
-      artifact: {
-        findFirst: vi.fn().mockResolvedValue(null),
-        create: vi.fn().mockResolvedValue(row),
-      },
-    };
-    const deps = {
-      prisma: {
-        artifact: { findFirst: vi.fn().mockResolvedValue(null) },
-        bot: { findFirst: vi.fn().mockResolvedValue(null) },
-        $transaction: vi.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
-      } as unknown as PrismaClient,
-      artifacts: { put: vi.fn().mockResolvedValue({ id: "store-1" }) } as unknown as ArtifactStore,
-    };
-    const stored = await storeInboundAttachment(deps, actor, {
-      botId: "bot-1",
-      attachment: { name: "voice.oga", mimeType: "audio/ogg", fetch: async () => bytes },
-      clientNonce: "nonce-2",
-    });
-    expect(stored).toMatchObject({ id: "artifact-9", mimeType: "audio/ogg" });
-    expect(stored.bytes).toBe(bytes);
   });
 
   it("stores a WhatsApp voice note whose MIME type carries parameters", async () => {

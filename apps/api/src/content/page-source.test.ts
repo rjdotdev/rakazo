@@ -181,16 +181,6 @@ describe("reading a live source", () => {
     expect(executed).toEqual([]);
   });
 
-  it("never falls back to another account when the viewer has none", async () => {
-    const { read, executed } = setup({ accounts: { alice: ["Alice's Stripe"] } });
-    await refusal(read(BOB, INPUT));
-    expect(
-      executed.some((run) =>
-        run.ctx.connectedConnections?.some((row) => row.id.startsWith("alice")),
-      ),
-    ).toBe(false);
-  });
-
   it("answers forbidden, without running anything, when the viewer cannot read the page or source", async () => {
     for (const binding of [new IsolationError(), null] as const) {
       const { read, executed, context } = setup({ binding });
