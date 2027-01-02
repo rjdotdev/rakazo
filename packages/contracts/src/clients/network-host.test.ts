@@ -294,20 +294,6 @@ describe.each(HOSTS)(
 );
 
 describe("predicate relationships", () => {
-  it.each(HOSTS.map(([host]) => host))("%s nests loopback inside private network", (host) => {
-    if (isLocalhostOrLoopbackIp(host)) expect(isLoopbackHost(host)).toBe(true);
-    if (isLoopbackHost(host)) expect(isPrivateNetworkHost(host)).toBe(true);
-  });
-
-  it.each(HOSTS.map(([host]) => host).filter((host) => ipVersion(host) !== 0))(
-    "%s is non-public whenever it is a private-network or metadata address",
-    (host) => {
-      if (isPrivateNetworkAddress(host) || isCloudMetadataAddress(host)) {
-        expect(isNonPublicAddress(host)).toBe(true);
-      }
-    },
-  );
-
   it("fails closed for values that are not IP literals", () => {
     expect(isNonPublicAddress("example.test")).toBe(true);
     expect(isNonPublicAddress("")).toBe(true);

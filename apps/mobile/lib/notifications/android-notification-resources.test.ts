@@ -62,7 +62,7 @@ describe("Android notification resources", () => {
     }
   });
 
-  it("preserves every Polish notification format argument", () => {
+  it("preserves every notification format argument in each shipped mobile locale", () => {
     const entries = (xml: string) =>
       new Map(
         [...xml.matchAll(/<string name="([^"]+)">([^<]*)<\/string>/g)].map((match) => [
@@ -71,20 +71,14 @@ describe("Android notification resources", () => {
         ]),
       );
     const source = entries(strings("en"));
-    const polish = entries(strings("pl"));
-    for (const key of keys) {
-      const argumentsOf = (value: string) => value.match(/%\d+\$[sd]/g)?.sort() ?? [];
-      expect(argumentsOf(polish.get(key) ?? ""), key).toEqual(argumentsOf(source.get(key) ?? ""));
+    const argumentsOf = (value = "") => value.match(/%\d+\$[sd]/g)?.sort() ?? [];
+    expect(argumentsOf(source.get("rakazo_live_many"))).not.toEqual([]);
+    for (const locale of UI_LOCALES) {
+      const translated = entries(strings(locale));
+      for (const key of keys)
+        expect(argumentsOf(translated.get(key)), `${locale} ${key}`).toEqual(
+          argumentsOf(source.get(key)),
+        );
     }
-  });
-
-  it("keeps positional format arguments in translated strings", () => {
-    expect(strings("de")).toContain("%1$s und %2$d");
-    expect(strings("ru")).toContain("%1$s и ещё %2$d");
-    expect(strings("zh-CN")).toContain("%1$s 和另外 %2$d");
-    expect(strings("nl")).toContain("%1$s en %2$d anderen");
-    expect(strings("ja")).toContain("%1$sとほか%2$d件");
-    expect(strings("es")).toContain("%1$s y %2$d más");
-    expect(strings("pl")).toContain("%1$s i jeszcze %2$d");
   });
 });

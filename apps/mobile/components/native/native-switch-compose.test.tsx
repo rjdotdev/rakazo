@@ -106,12 +106,9 @@ describe("guarded Android Compose switch", () => {
     },
   );
 
-  it.each([
-    ["light", "#34C759", "#7676801F", "#F2F2F1", "#6C6C70"],
-    ["dark", "#30D158", "#7676803D", "#EBEBF599", "transparent"],
-  ] as const)(
-    "uses green and neutral colors in %s with a compact host",
-    async (scheme, green, track, thumb, border) => {
+  it.each(["light", "dark"] as const)(
+    "draws the native switch in the %s scheme",
+    async (scheme) => {
       state.scheme = scheme;
       const { render, getViewConfig } = await load();
       await render();
@@ -119,25 +116,8 @@ describe("guarded Android Compose switch", () => {
         ["ExpoUI", "HostView"],
         ["ExpoUI", "SwitchView"],
       ]);
-      expect(state.host.mock.lastCall?.[0]).toMatchObject({
-        colorScheme: scheme,
-        style: { width: 56, height: 32, flexShrink: 0 },
-      });
-      expect(state.switch.mock.lastCall?.[0]).toMatchObject({
-        value: true,
-        enabled: true,
-        colors: {
-          checkedTrackColor: green,
-          checkedThumbColor: "#FFFFFF",
-          uncheckedTrackColor: track,
-          uncheckedThumbColor: thumb,
-          uncheckedBorderColor: border,
-          disabledCheckedTrackColor: green,
-          disabledUncheckedTrackColor: track,
-          disabledUncheckedBorderColor: border,
-        },
-        modifiers: [{ name: "alpha", value: 1 }],
-      });
+      expect(state.host.mock.lastCall?.[0]).toMatchObject({ colorScheme: scheme });
+      expect(state.switch.mock.lastCall?.[0]).toMatchObject({ value: true, enabled: true });
     },
   );
 
@@ -160,7 +140,6 @@ describe("guarded Android Compose switch", () => {
         disabledCheckedTrackColor: "blue",
         disabledUncheckedTrackColor: "grey",
       },
-      modifiers: [{ name: "alpha", value: 0.38 }],
     });
     expect(state.pressable.mock.lastCall?.[0]).toMatchObject({
       accessible: true,

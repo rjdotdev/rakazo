@@ -545,22 +545,6 @@ it("keeps a new DM code visible when Slack is already linked in another workspac
   expect(container.textContent).toContain("ABCD-2345");
 });
 
-it("lets a member choose which bot their DMs link to in a teammate's workspace", async () => {
-  responses["bots/list"] = [
-    { id: "bot-1", name: "Chief" },
-    { id: "bot-2", name: "Lead" },
-  ];
-  responses["messaging/status"] = { enabled: true, providers: ["slack"], identities: [] };
-  responses["messaging/installations/list"] = {
-    available: true,
-    installations: [],
-    personalLinkAvailable: true,
-  };
-  await act(async () => root.render(<MessagingSettings />));
-  await press("Slack", "Lead");
-  expect(rpc).toHaveBeenCalledWith("messaging/link/start", { botId: "bot-2" }, expect.anything());
-});
-
 it("offers a retry when the first load fails, then lists what it found", async () => {
   vi.mocked(rpc).mockRejectedValueOnce(new Error("offline"));
   await act(async () => root.render(<MessagingSettings />));

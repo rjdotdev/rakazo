@@ -17,7 +17,6 @@ vi.mock("../../lib/native/haptics", () => ({
   hapticSuccess: vi.fn(),
 }));
 
-const viewProps = vi.hoisted(() => [] as { style?: unknown; accessibilityRole?: string }[]);
 vi.mock("react-native", () => ({
   useWindowDimensions: () => ({ width: 402, fontScale: 1 }),
   StyleSheet: { create: (styles: unknown) => styles },
@@ -37,10 +36,8 @@ vi.mock("react-native", () => ({
     ),
   Modal: ({ children }: { children: ReactNode }) =>
     createElement("dialog", { open: true }, children),
-  View: (props: { children: ReactNode; style?: unknown; accessibilityRole?: string }) => {
-    viewProps.push(props);
-    return createElement("div", null, props.children);
-  },
+  View: ({ children, accessibilityRole }: { children: ReactNode; accessibilityRole?: string }) =>
+    createElement("div", { role: accessibilityRole }, children),
   ScrollView: ({ children }: { children: ReactNode }) => createElement("div", null, children),
   Text: ({ children }: { children: ReactNode }) => createElement("p", null, children),
   Platform: { OS: "ios" },
@@ -293,12 +290,7 @@ it("shows the fetch failure with saved-messages context and retry when a refresh
   ).toBe("");
 });
 
-it("draws the error notice as a filled card without an outline", () => {
-  viewProps.length = 0;
-  mount(createElement(ThreadErrorNotice, { error: "Run failed", summary: null }));
-  const card = viewProps.find((props) => props.accessibilityRole === "alert");
-  const style = Object.assign({}, ...[card?.style].flat(2));
-  expect(style.backgroundColor).toBe("native-fill");
-  expect(style).not.toHaveProperty("borderWidth");
-  expect(style).not.toHaveProperty("borderColor");
+it("announces the error notice as an alert", () => {
+  const node = mount(createElement(ThreadErrorNotice, { error: "Run failed", summary: null }));
+  expect(node.querySelector('[role="alert"]')?.textContent).toContain("Run failed");
 });

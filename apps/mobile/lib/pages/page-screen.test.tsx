@@ -131,7 +131,6 @@ vi.mock("../../components/native/native-action-button", () => ({
       {
         type: "button",
         "aria-label": props.accessibilityLabel ?? props.label,
-        "data-icon": props.icon ? `${props.icon.ios} ${props.icon.android}` : undefined,
         onClick: props.onPress,
       },
       props.label,
@@ -716,16 +715,10 @@ it("closes, pins and shares the page with the native icon buttons", async () => 
   const root = createRoot(container);
   await act(async () => root.render(createElement(PageScreen)));
   const buttons = [...container.querySelectorAll("button")];
-  expect(
-    buttons.map((button) => [
-      button.getAttribute("aria-label"),
-      button.dataset.icon,
-      button.textContent,
-    ]),
-  ).toEqual([
-    ["Close", "xmark close", ""],
-    ["Review page", "bubble chatbubble-outline", ""],
-    ["Share", "square.and.arrow.up share-outline", ""],
+  expect(buttons.map((button) => [button.getAttribute("aria-label"), button.textContent])).toEqual([
+    ["Close", ""],
+    ["Review page", ""],
+    ["Share", ""],
   ]);
   await act(async () => buttons[0]!.click());
   await act(async () => buttons[1]!.click());

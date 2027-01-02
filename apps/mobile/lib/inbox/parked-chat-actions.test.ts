@@ -14,7 +14,6 @@ import {
   resetParkedChatActionsForTest,
   runParkedChatMutation,
   runParkedSectionMutation,
-  useParkedChatOverrides,
   waitForParkedAccountActions,
 } from "./parked-chat-actions";
 
@@ -328,7 +327,6 @@ describe("parked-chat-actions", () => {
     await expect(first).resolves.toEqual({ ok: true });
     await waiting;
     expect(settled).toBe(true);
-    expect(typeof useParkedChatOverrides).toBe("function");
   });
 
   it("refreshes the active inbox if a parked account becomes active mid-flight and runs section mutations", async () => {

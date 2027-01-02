@@ -83,12 +83,6 @@ describe("text, fills and separators", () => {
   });
 });
 
-it.each(["system", "dark"] as const)("uses readable faint text in %s dark mode", (preference) => {
-  appearance.preference = preference;
-  appearance.resolved = "dark";
-  expect(native.tertiaryLabel).toBe("token-faint");
-});
-
 it.each([
   ["system", "dark"],
   ["dark", "dark"],

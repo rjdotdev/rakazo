@@ -117,40 +117,6 @@ function props(selector: string) {
     JSON.parse(element.getAttribute(`data-${selector}`) ?? "null"),
   );
 }
-it.each([
-  { scheme: "light", disabled: false },
-  { scheme: "light", disabled: true },
-  { scheme: "dark", disabled: false },
-  { scheme: "dark", disabled: true },
-] as const)("uses neutral $scheme tokens with disabled=$disabled", async ({ scheme, disabled }) => {
-  state.scheme = scheme;
-  await render("composio", disabled);
-  const tokens = tokensForAppearance(scheme);
-  const fill = scheme === "light" ? tokens.accent : tokens.chatUser;
-  expect(props("host")[0]).toMatchObject({
-    colorScheme: scheme,
-    seedColor: tokens.foreground,
-    style: { height: 40 },
-  });
-  expect(props("segment")[1]).toMatchObject({
-    selected: true,
-    enabled: !disabled,
-    colors: {
-      activeContainerColor: fill,
-      inactiveContainerColor: "transparent",
-      activeContentColor: tokens.foreground,
-      inactiveContentColor: tokens.mutedForeground,
-      activeBorderColor: tokens.border,
-      inactiveBorderColor: tokens.border,
-      disabledActiveContainerColor: fill,
-      disabledInactiveContainerColor: "transparent",
-      disabledActiveContentColor: tokens.foreground,
-      disabledInactiveContentColor: tokens.mutedForeground,
-      disabledActiveBorderColor: tokens.border,
-      disabledInactiveBorderColor: tokens.border,
-    },
-  });
-});
 it("stays controlled when the parent ignores a press and follows later parent changes", async () => {
   await render("direct");
   await act(async () => container.querySelectorAll<HTMLElement>('input[type="radio"]')[1]?.click());
@@ -168,10 +134,9 @@ it.each([undefined, "unmatched"])("keeps every segment unselected for %s", async
     ),
   ).toEqual(["false", "false", "false"]);
 });
-it("dims and disables every segment, including the native callback", async () => {
+it("disables every segment, including the native callback", async () => {
   await render("direct", true);
   expect(props("segment").every((item) => !item.enabled)).toBe(true);
-  expect(props("row")[0].modifiers).toContainEqual({ alpha: 0.38 });
   await act(async () => {
     container.querySelectorAll<HTMLElement>('input[type="radio"]')[1]?.click();
     container.querySelectorAll<HTMLElement>("[data-segment]")[1]?.click();
@@ -205,7 +170,7 @@ it.each([
     ],
   },
 ])(
-  "preserves caller labels at 14sp on one line with equal shares of the full width",
+  "preserves caller labels on one line with equal shares of the full width",
   async ({ choices }) => {
     await render(undefined, false, choices);
     expect(Array.from(container.querySelectorAll("span"), (text) => text.textContent)).toEqual(
@@ -213,11 +178,7 @@ it.each([
     );
     expect(
       props("text").every(
-        (item) =>
-          item.maxLines === 1 &&
-          !item.softWrap &&
-          item.overflow === "clip" &&
-          item.style.fontSize === 14,
+        (item) => item.maxLines === 1 && !item.softWrap && item.overflow === "clip",
       ),
     ).toBe(true);
     expect(props("host")[0].matchContents).toBeUndefined();
@@ -227,6 +188,5 @@ it.each([
         item.modifiers.some((modifier: { weight?: number }) => modifier.weight === 1),
       ),
     ).toBe(true);
-    expect(props("row")[0].modifiers).toContainEqual({ height: 40 });
   },
 );

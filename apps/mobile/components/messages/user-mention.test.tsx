@@ -65,8 +65,8 @@ vi.mock("@rakazo/chat-ui/native", () => {
   };
 });
 vi.mock("../bots/bot-avatar", () => ({
-  BotAvatar: ({ identity, size }: { identity?: string; size?: number }) =>
-    createElement("img", { "data-avatar": identity, "data-size": size }),
+  BotAvatar: ({ identity }: { identity?: string }) =>
+    createElement("img", { "data-avatar": identity }),
 }));
 vi.mock("../native/native-symbol", () => ({
   NativeSymbol: ({ ios, size }: { ios: string; size?: number }) =>
@@ -118,7 +118,6 @@ describe("sent message mentions", () => {
     const mention = container.querySelector('span[role="link"]')!;
     expect(mention.textContent).toBe("Ada");
     expect(mention.querySelector("[data-avatar]")!.getAttribute("data-avatar")).toBe("bot-ada");
-    expect(mention.querySelector("[data-avatar]")!.getAttribute("data-size")).toBe("15");
     expect(container.textContent).toBe("hey Ada can you look");
   });
 

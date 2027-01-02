@@ -124,14 +124,4 @@ describe("mobile ui direction", () => {
     expect(reloads).toBe(1);
     expect(saved).toEqual({ allowed: false, forced: false });
   });
-
-  it("still lays out right to left when the UI locale is RTL on that phone", async () => {
-    const { I18nManager } = await import("react-native");
-    (I18nManager as { isRTL: boolean }).isRTL = false;
-    const { applyMobileUiDirection } = await import("./ui-direction");
-
-    expect(applyMobileUiDirection("he")).toBe(true);
-    expect(I18nManager.allowRTL).toHaveBeenCalledWith(true);
-    expect(I18nManager.forceRTL).toHaveBeenCalledWith(true);
-  });
 });

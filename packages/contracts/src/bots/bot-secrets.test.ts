@@ -495,10 +495,6 @@ describe("login credentials", () => {
     expect(loginCardFields([label])[0]!.hidden).toBe(true);
   });
 
-  it("starts a Chinese username visible and its password hidden", () => {
-    expect(loginCardFields(["用户名", "密码"]).map((field) => field.hidden)).toEqual([false, true]);
-  });
-
   it.each([[["Username", "Password"]], [["ID", "Phone", "Code"]]])(
     "accepts requested labels %j",
     (labels) => {

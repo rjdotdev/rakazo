@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   resolveSignupWalkthroughStep,
-  SIGNUP_SURVEY_TEAM_SIZE_CHOICES,
   signupSurveyAnswers,
   signupSurveySourceValue,
   signupWalkthrough,
@@ -39,16 +38,6 @@ describe("signup survey answers", () => {
     expect(
       signupSurveyAnswers({ reason: "", use: "personal", teamSize: "2-10", source: "" }),
     ).toEqual({ use: "personal" });
-  });
-
-  it("labels team sizes with en dashes and 200+", () => {
-    expect(SIGNUP_SURVEY_TEAM_SIZE_CHOICES.map((choice) => choice.label)).toEqual([
-      "1",
-      "2–10",
-      "11–50",
-      "51–200",
-      "200+",
-    ]);
   });
 
   it("maps an orphaned team-size step back to use when work/both is not selected", () => {

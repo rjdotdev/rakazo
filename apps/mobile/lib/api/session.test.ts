@@ -64,11 +64,16 @@ describe("mobile session storage", () => {
   });
 
   it("wipes the outbox on sign-in, sign-out and server-session restoration", async () => {
-    vi.mocked(clearFailedSends).mockClear();
-    await saveSessionToken("fake-a");
-    await clearSessionToken();
-    await restoreSessionToken("fake-b");
-    expect(vi.mocked(clearFailedSends).mock.calls.length).toBeGreaterThanOrEqual(3);
+    for (const change of [
+      () => saveSessionToken("fake-a"),
+      () => clearSessionToken(),
+      () => restoreSessionToken("fake-b"),
+      () => restoreSessionToken(""),
+    ]) {
+      vi.mocked(clearFailedSends).mockClear();
+      await change();
+      expect(clearFailedSends).toHaveBeenCalled();
+    }
   });
 
   it("deletes registered disk caches once on sign-in, sign-out and restore", async () => {
@@ -146,12 +151,6 @@ describe("mobile session storage", () => {
       await change();
       expect(clearNetworkCache).toHaveBeenCalled();
     }
-  });
-
-  it("forgets unsent messages on sign-out", async () => {
-    vi.mocked(clearFailedSends).mockClear();
-    await clearSessionToken();
-    expect(clearFailedSends).toHaveBeenCalledOnce();
   });
 
   it("overwrites the token when SecureStore delete fails", async () => {

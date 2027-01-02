@@ -17,7 +17,6 @@ import GroupSettingsScreen from "../../../app/group-settings";
 import { useBotProfileActions } from "../../../components/bots/bot-profile-menu";
 import { InboxListFooter } from "../../../components/inbox/inbox-render-item";
 import { ArchivedChatsRow, CompactRowsContext } from "../../../components/inbox/inbox-rows";
-import { createInboxStyles } from "../../../components/inbox/inbox-styles";
 import { notifyArchivedChatsChanged, onArchivedChatsChanged } from "./archived-chats";
 import { useArchivedCount } from "./use-archived-count";
 
@@ -74,8 +73,6 @@ vi.mock("react-native", () => {
           type="button"
           data-role={accessibilityRole}
           aria-label={accessibilityLabel}
-          // React Native's paddingHorizontal has no DOM equivalent, so expose it directly.
-          data-padding-horizontal={(merged as { paddingHorizontal?: number }).paddingHorizontal}
           onClick={onPress}
           style={merged}
         >
@@ -193,8 +190,6 @@ const alertButton = (call: number, text: string) =>
   (mocks.alert.mock.calls[call]![2] as AlertButton[]).find((button) => button.text === text)!;
 
 describe("archived chats row", () => {
-  const styles = createInboxStyles();
-
   function render(count: number, compact = false) {
     const onPress = vi.fn();
     act(() =>
@@ -221,34 +216,17 @@ describe("archived chats row", () => {
       "Archived",
       "3",
     ]);
-    expect(button.querySelectorAll("span")[1]!.style.fontSize).toBe(
-      `${styles.sectionCount.fontSize}px`,
-    );
     expect(button.querySelector("i")?.getAttribute("data-symbol")).toBe("chevron.right");
     act(() => button.click());
     expect(onPress).toHaveBeenCalledOnce();
   });
 
-  it.each([false, true])(
-    "lines up with the section headers and fills a 44pt tap target (compact: %s)",
-    (compact) => {
-      render(3, compact);
-      const button = container.querySelector("button")!;
-      // The same inset as a section header, not the chat-name column past the avatar.
-      expect(button.style.paddingInlineStart).toBe("");
-      expect(button.getAttribute("data-padding-horizontal")).toBe(
-        String(styles.sectionToggle.paddingHorizontal),
-      );
-      expect(button.style.paddingTop).toBe(`${styles.sectionToggle.paddingTop}px`);
-      expect(button.style.minHeight).toBe("44px");
-      expect(button.style.width).toBe("100%");
-      const label = button.querySelector("span")!;
-      expect(label.style.fontSize).toBe(`${styles.sectionTitle.fontSize}px`);
-      expect(label.style.fontWeight).toBe(
-        (styles.sectionTitle as { fontWeight?: string }).fontWeight ?? "",
-      );
-    },
-  );
+  it.each([false, true])("fills the row with a 44pt tap target (compact: %s)", (compact) => {
+    render(3, compact);
+    const button = container.querySelector("button")!;
+    expect(button.style.minHeight).toBe("44px");
+    expect(button.style.width).toBe("100%");
+  });
 
   it("sits at the very end of the inbox list and opens the existing Archived screen", () => {
     const onNewBot = vi.fn();

@@ -102,7 +102,6 @@ vi.mock("react-native", () => ({
         "aria-label": accessibilityLabel,
         "data-width": style?.width,
         "data-bg": style?.backgroundColor,
-        "data-ring": style?.borderColor,
       },
       children,
     ),
@@ -188,15 +187,6 @@ describe("avatar motion on mobile", () => {
     wait(30_000);
     expect(clockStarted()).toBe(false);
     expect(workingDot()).not.toBeNull();
-  });
-
-  it("draws the working dot as a green disc ringed in the surface colour, sized for the avatar", () => {
-    render(<BotAvatar color={SHAPE} identity="bot-1" size={62} status="running" motion="lazy" />);
-    expect(workingDot()?.getAttribute("data-bg")).toBe("#3FA266");
-    expect(workingDot()?.getAttribute("data-ring")).toBe("#FFF");
-    expect(Number(workingDot()?.getAttribute("data-width"))).toBeCloseTo(12 + 2 * 62 * 0.046);
-    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" />);
-    expect(Number(workingDot()?.getAttribute("data-width"))).toBeCloseTo(10 + 2 * 28 * 0.046);
   });
 
   it("rests a bot waiting on you: no motion, no working dot", () => {

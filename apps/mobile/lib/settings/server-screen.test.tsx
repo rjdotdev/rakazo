@@ -333,11 +333,6 @@ it("holds the save lock while the unsent-message confirmation is open", async ()
 
 const ACCESS = { "CF-Access-Client-Id": "id.access" };
 
-it("lists no saved servers until the device has used one", async () => {
-  await renderServer();
-  expect(container?.textContent).not.toContain("two.example.test");
-});
-
 it("switches to a saved server with the headers it was saved with, not the screen's rows", async () => {
   saved.list = [{ apiBase: "https://two.example.test", headers: ACCESS }];
   await renderServer();

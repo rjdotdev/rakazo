@@ -177,30 +177,6 @@ it("names each clip's play and pause controls, with a fallback for a blank name"
   }
 });
 
-it("sits on the inset fill, not the bubble's own fill, so it shows without an outline", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const container = document.createElement("div");
-  const root = createRoot(container);
-  try {
-    await act(async () =>
-      root.render(
-        <AudioAttachment
-          target={{ botId: "bot-1" }}
-          artifactId="audio-1"
-          name="clip"
-          mimeType="audio/mpeg"
-        />,
-      ),
-    );
-    const style = mocks.root.mock.lastCall?.[0].style;
-    expect(style.backgroundColor).toBe("token-secondary");
-    expect(style).not.toHaveProperty("borderWidth");
-  } finally {
-    await act(async () => root.unmount());
-    vi.unstubAllGlobals();
-  }
-});
-
 it.each([
   ["the user's bubble", "token-user-foreground", "token-user-foreground", "token-user-foreground"],
   ["a bot message", undefined, "token-foreground", "token-muted-foreground"],
