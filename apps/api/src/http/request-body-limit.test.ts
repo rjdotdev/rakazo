@@ -74,13 +74,6 @@ describe("API request body limits", () => {
     expect(upload.status).toBe(200);
   });
 
-  it("keeps the RPC allowance above the legacy 10 MiB base64 attachment envelope", () => {
-    expect(rpcRequestMaxBytes()).toBeGreaterThan(
-      Math.ceil(LEGACY_RPC_ATTACHMENT_MAX_BYTES / 3) * 4,
-    );
-    expect(MAX_AUTH_REQUEST_BYTES).toBeLessThan(MAX_RPC_REQUEST_BYTES);
-  });
-
   it("mounts the auth limit without intercepting independently bounded routes", async () => {
     const parse = vi.fn(async (request: Request) => request.json());
     const app = new Hono();

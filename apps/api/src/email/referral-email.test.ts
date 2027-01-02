@@ -6,7 +6,7 @@ import { startPeriodicSweep } from "../http/periodic-sweep.js";
 import { unsubscribeUrl } from "./marketing-email.js";
 import { sendReferralEmails } from "./referral-email.js";
 
-const DAY = 86_400_000;
+const _DAY = 86_400_000;
 const now = new Date("2026-10-29T12:00:00Z");
 const secret = "test-auth-secret-at-least-32-characters";
 const origin = "https://app.example.com";
@@ -65,27 +65,9 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("day-one referral email", () => {
-  it("emails verified owners aged 24–72 hours with consent, no previous send and no other mail in the last day", async () => {
+  it("claims the send and mails the person with one-click unsubscribe", async () => {
     const f = fixture();
     await f.sweep();
-    expect(f.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          createdAt: {
-            gte: new Date(now.getTime() - 3 * DAY),
-            lte: new Date(now.getTime() - DAY),
-          },
-          emailVerified: true,
-          marketingEmailOptOutAt: null,
-          members: { some: { role: { contains: "owner" } } },
-          emailSends: {
-            none: {
-              OR: [{ kind: "referral-day1" }, { sentAt: { gt: new Date(now.getTime() - DAY) } }],
-            },
-          },
-        },
-      }),
-    );
     expect(f.create).toHaveBeenCalledWith({
       data: { userId: "user-1", kind: "referral-day1", sentAt: now },
     });

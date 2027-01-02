@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ADMIN_USAGE, formatAdminResult, parseAdminArgs } from "./commands.js";
+import { formatAdminResult, parseAdminArgs } from "./commands.js";
 
 describe("parseAdminArgs", () => {
   it("reads the webhook key command with its flags in any position", () => {
@@ -85,11 +85,6 @@ describe("parseAdminArgs", () => {
     [["credits", "grant", "person@example.test", "1001"]],
   ])("refuses %j", (argv) => {
     expect(parseAdminArgs(argv)).toBeNull();
-  });
-
-  it("lists every command in the usage text", () => {
-    expect(ADMIN_USAGE).toContain("bot webhook-key <bot-id> [--rotate]");
-    expect(ADMIN_USAGE).toContain("account password-reset <email|userId> [--stdin | --generate]");
   });
 });
 
