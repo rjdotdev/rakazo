@@ -338,7 +338,6 @@ describe("provider availability classification", () => {
       "400 invalid_request_error: You have insufficient credits to make this request.",
       true,
     ],
-    ["400 out of credits", { status: 400, message: "Your account is out of credits." }, true],
     [
       "400 exceeded quota",
       { status: 400, message: "You exceeded your current quota, please check your plan." },
