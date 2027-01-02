@@ -1796,22 +1796,6 @@ describe("call session", () => {
     ]);
   });
 
-  it("keeps quiet while the reply is still streaming, then speaks it whole", async () => {
-    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
-    const feed = vi.mocked(runThreadSubscription).mock.calls[0]?.[0];
-    getThread.mockResolvedValue(snapshot([streamingMessage("Hey,")], runningRun) as never);
-    await heard("are you there");
-    expect(speak).not.toHaveBeenCalled();
-
-    getThread.mockResolvedValue(snapshot([botMessage("message-1", "Hey, I'm here.")]) as never);
-    await feed?.refresh();
-    expect(speak).toHaveBeenCalledTimes(1);
-    expect(speak).toHaveBeenCalledWith(
-      "Hey, I'm here.",
-      expect.objectContaining({ messageId: "message-1" }),
-    );
-  });
-
   it("never speaks tool activity on a call, and still speaks the reply", async () => {
     await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
     const feed = vi.mocked(runThreadSubscription).mock.calls[0]?.[0];

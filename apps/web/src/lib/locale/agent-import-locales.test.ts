@@ -16,7 +16,10 @@ const IMPORT_FILES = [
   "use-agent-import-source.ts",
 ];
 /** Import strings that live in shared files. */
-const SHARED_IMPORT_STRINGS = ["Import an agent"];
+const SHARED_IMPORT_STRINGS = [
+  "Import an agent",
+  "{provider} rejected the API key. Check your connection settings.",
+];
 
 const localesDir = new URL("../../../../../packages/i18n/locales/", import.meta.url);
 const catalog = (locale: string) =>

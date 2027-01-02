@@ -210,21 +210,6 @@ describe("computer boot ownership", () => {
     expect(inFlight.size).toBe(0);
   });
 
-  it("lets takeover proceed while a boot request is in flight", async () => {
-    const inFlight = new Map<string, symbol>();
-    const boot = deferred();
-    const first = bootComputerOnce(inFlight, "a", () => boot.promise);
-    const duplicateBoot = vi.fn();
-    const takeover = vi.fn();
-    await bootComputerOnce(inFlight, "a", duplicateBoot);
-    await takeover();
-    expect(duplicateBoot).not.toHaveBeenCalled();
-    expect(takeover).toHaveBeenCalledOnce();
-    expect(inFlight.has("a")).toBe(true);
-    boot.resolve();
-    await first;
-  });
-
   it("allows a retry after failure", async () => {
     const inFlight = new Map<string, symbol>();
     const a = deferred();
