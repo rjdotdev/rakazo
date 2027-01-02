@@ -679,6 +679,7 @@ describeAuthorization("API authorization: space deletion, models, and audit", ()
       expect((await rpc<Actor>(app, cookie, "me")).isDeploymentOwner).toBe(false);
       await expectForbidden(app, cookie, "deployment/get", {});
       await expectForbidden(app, cookie, "deployment/update", { signupsEnabled: false });
+      await expectForbidden(app, cookie, "deployment/update", { computerHost: "this-mac" });
       await expectForbidden(app, cookie, "security/events", {});
       await expectForbidden(app, cookie, "updater/status", {});
       await expectForbidden(app, cookie, "updater/check", {});
