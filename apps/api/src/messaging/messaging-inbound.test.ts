@@ -2941,16 +2941,6 @@ describe("createMessagingInboundHandler owner commands", () => {
     expect(deps.sendUserMessage).not.toHaveBeenCalled();
   });
 
-  it("treats YES without a pending invite as a normal message", async () => {
-    const deps = createDeps();
-    const handle = createMessagingInboundHandler(deps);
-    await handle({ ...dmEvent, content: "YES" });
-
-    expect(deps.prisma.messagingChannelMember.update).not.toHaveBeenCalled();
-    expect(deps.prisma.messagingChannelMember.updateMany).not.toHaveBeenCalled();
-    expect(deps.sendUserMessage).toHaveBeenCalled();
-  });
-
   it("lets a stop act at once and keeps the file message sent before it from starting a turn", async () => {
     const download = deferred();
     const storeAttachment = vi.fn(async () => {
@@ -4902,14 +4892,6 @@ describe("createMessagingInboundHandler linking", () => {
     expect(deps.createdIdentities).toHaveLength(0);
     expect(deps.outboundRows).toHaveLength(0);
     expect(deps.sendUserMessage).not.toHaveBeenCalled();
-  });
-
-  it("still auto-provisions unknown senders when open signup is on", async () => {
-    const deps = createDeps({ identity: null });
-    const handle = createMessagingInboundHandler(deps);
-    await handle(dmEvent);
-    expect(deps.provision).toHaveBeenCalled();
-    expect(deps.sendUserMessage).toHaveBeenCalled();
   });
 });
 

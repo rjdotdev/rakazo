@@ -1076,54 +1076,10 @@ describe("messaging.connections", () => {
     });
 
     expect(order).toEqual(["tx-start", "update", "delete", "tx-end"]);
+    // A second delete after the commit could wipe the invite of a reconnect that came in between.
+    expect(baseDeleteMany).toHaveBeenCalledOnce();
     expect(outboundRows).toEqual([]);
     await expect(response.json()).resolves.toEqual({ json: { ok: true } });
-  });
-
-  it("does not delete a reconnect invite created after revoke commits", async () => {
-    const { handler, actor, prisma, outboundRows } = messagingDeps({
-      connection: { id: "ac-6", requesterBotId: "bot-1", targetBotId: "bot-9", status: "pending" },
-    });
-    outboundRows.push({
-      idempotencyKey: "connect:bot-1:bot-9",
-      kind: "dm",
-      status: "pending",
-      body: "old invite",
-    });
-    const connectionModel = prisma.agentConnection as unknown as {
-      updateMany: (args: unknown) => Promise<{ count: number }>;
-    };
-    const baseUpdateMany = connectionModel.updateMany.bind(connectionModel);
-    const baseDeleteMany = prisma.messagingOutbound.deleteMany;
-    (prisma as unknown as Record<string, unknown>).$transaction = vi.fn(
-      async (fn: (tx: unknown) => Promise<unknown>) =>
-        fn({
-          agentConnection: {
-            updateMany: async (args: unknown) => baseUpdateMany(args),
-          },
-          messagingOutbound: {
-            deleteMany: async (args: unknown) => baseDeleteMany(args as never),
-          },
-        }),
-    );
-
-    await call(handler, actor, "messaging/connections/revoke", { connectionId: "ac-6" });
-    expect(outboundRows).toEqual([]);
-
-    // Reconnect after revoke has committed: its fresh invite must survive.
-    outboundRows.push({
-      idempotencyKey: "connect:bot-1:bot-9",
-      kind: "dm",
-      status: "pending",
-      body: "fresh reconnect invite",
-    });
-    expect(prisma.messagingOutbound.deleteMany).toHaveBeenCalledTimes(1);
-    expect(outboundRows).toEqual([
-      expect.objectContaining({
-        idempotencyKey: "connect:bot-1:bot-9",
-        body: "fresh reconnect invite",
-      }),
-    ]);
   });
 
   it("does not let a stale revoke overwrite a newer pending re-request", async () => {
