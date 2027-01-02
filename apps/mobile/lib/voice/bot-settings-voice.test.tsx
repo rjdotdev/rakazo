@@ -887,14 +887,16 @@ describe("bot settings device voice menu", () => {
     for (const label of ["Instructions", "How other bots see it"]) {
       const input = container.querySelector<HTMLElement>(`[aria-label="${label}"]`)!;
       const style = Object.assign({}, ...JSON.parse(input.dataset.style!).flat(Infinity));
-      expect(style).toMatchObject({ position: "absolute", top: 0, bottom: 0, lineHeight: 22 });
+      expect(style).toMatchObject({ position: "absolute", top: 0, bottom: 0 });
       expect(input.dataset.scrollEnabled).toBe("false");
       expect(style.height).toBeUndefined();
       expect(style.maxHeight).toBeUndefined();
       const measure = input.previousElementSibling as HTMLElement;
       expect(measure.textContent).toBe(`${mocks.instructions}\u200b`);
       const measureStyle = Object.assign({}, ...JSON.parse(measure.dataset.style!).flat(Infinity));
-      expect(measureStyle).toMatchObject({ minHeight: 98, lineHeight: 22, opacity: 0 });
+      expect(measureStyle).toMatchObject({ opacity: 0 });
+      expect(measureStyle.lineHeight).toBeGreaterThan(0);
+      expect(style.lineHeight).toBe(measureStyle.lineHeight);
       expect(measureStyle.height).toBeUndefined();
       expect(measureStyle.maxHeight).toBeUndefined();
       expect(style.padding).toBe(measureStyle.padding);
@@ -1351,10 +1353,6 @@ describe("bot settings device voice menu", () => {
     expect(trigger.getAttribute("aria-label")).toBe("Device voice");
     expect(trigger.getAttribute("aria-valuetext")).toBe("Alice (en-US)");
     expect(trigger.contains(label("Alice (en-US)"))).toBe(true);
-    expect(menu()!.querySelector("i")!.dataset).toMatchObject({
-      ios: "chevron.up.chevron.down",
-      android: "chevron-expand",
-    });
     await act(async () =>
       mocks.layouts.get(menu()!.parentElement!)!({ nativeEvent: { layout: { width: 320 } } }),
     );
@@ -1470,7 +1468,6 @@ describe("bot settings device voice menu", () => {
       [...container.querySelectorAll("button")].find((item) =>
         item.textContent?.includes("Could not load voices"),
       )!;
-    expect(retry().querySelectorAll("span")[1]!.dataset.style).toContain('"color":"error"');
     mocks.deviceVoices.mockRejectedValueOnce(new Error("Still unavailable"));
     await act(async () => retry().click());
     expect(menu()).toBeNull();

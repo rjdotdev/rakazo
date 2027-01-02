@@ -73,7 +73,6 @@ vi.mock("react-native", () => {
           type="button"
           data-role={accessibilityRole}
           aria-label={accessibilityLabel}
-          // React Native's paddingHorizontal has no DOM equivalent, so expose it directly.
           onClick={onPress}
           style={merged}
         >
