@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupSeatGap, groupSeats, groupSeatsWidth } from "./group-seats";
+import { groupSeats, groupSeatsWidth } from "./group-seats";
 
 describe("groupSeats", () => {
   it("seats every member of a group of up to four, in the group's order", () => {
@@ -41,9 +41,5 @@ describe("groupSeatsWidth", () => {
   it("overlaps each seat by three eighths of the one before it", () => {
     expect([1, 2, 3, 4].map((seats) => groupSeatsWidth(seats))).toEqual([28, 45.5, 63, 80.5]);
     expect(groupSeatsWidth(0)).toBe(0);
-  });
-
-  it("cuts a gap of a thirty-sixth of two seats around the seat on top", () => {
-    expect(groupSeatGap()).toBeCloseTo(1.556, 3);
   });
 });

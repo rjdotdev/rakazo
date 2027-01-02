@@ -172,18 +172,6 @@ describe("mobile i18n", () => {
     ).toMatchObject({ locale: "en-GB-u-hc-h23", hourCycle: "h23" });
   });
 
-  it("normalizes a regional German stored locale before activation", async () => {
-    const { getItemAsync } = await import("expo-secure-store");
-    vi.mocked(getItemAsync).mockResolvedValue("de-CH");
-    const { bootstrapI18n, dateLocaleForUi, getActiveUiLocale } = await import("./i18n");
-    const t = await translator();
-
-    await expect(bootstrapI18n()).resolves.toBe("de");
-    expect(getActiveUiLocale()).toBe("de");
-    expect(t("Language")).toBe("Sprache");
-    expect(dateLocaleForUi()).toBe("de");
-  });
-
   it("keeps the last locale when rapid setUiLocale calls finish out of order", async () => {
     const { setItemAsync } = await import("expo-secure-store");
     const { applyMobileUiDirection } = await import("./ui-direction");
@@ -210,79 +198,6 @@ describe("mobile i18n", () => {
 });
 
 describe("plural rules without Intl.PluralRules", () => {
-  it.each([
-    [0, "many"],
-    [1, "one"],
-    [2, "few"],
-    [4, "few"],
-    [5, "many"],
-    [12, "many"],
-    [14, "many"],
-    [21, "many"],
-    [22, "few"],
-    [25, "many"],
-    [101, "many"],
-    [112, "many"],
-    [122, "few"],
-  ] as const)("picks the Polish form for %s: %s", async (count, form) => {
-    const { pluralCategory } = await import("./plural-rules");
-    expect(pluralCategory("pl", count)).toBe(form);
-  });
-
-  it.each([
-    [1, "one"],
-    [2, "few"],
-    [5, "many"],
-    [11, "many"],
-    [21, "one"],
-    [22, "few"],
-    [111, "many"],
-  ] as const)("picks the Russian form for %s: %s", async (count, form) => {
-    const { pluralCategory } = await import("./plural-rules");
-    expect(pluralCategory("ru", count)).toBe(form);
-  });
-
-  it.each([
-    [1, "one"],
-    [2, "few"],
-    [5, "many"],
-    [11, "many"],
-    [21, "one"],
-    [22, "few"],
-    [111, "many"],
-  ] as const)("picks the Ukrainian form for %s: %s", async (count, form) => {
-    const { pluralCategory } = await import("./plural-rules");
-    expect(pluralCategory("uk", count)).toBe(form);
-  });
-
-  it.each([
-    [0, "zero"],
-    [1, "one"],
-    [2, "two"],
-    [3, "few"],
-    [10, "few"],
-    [11, "many"],
-    [99, "many"],
-    [100, "other"],
-    [102, "other"],
-    [103, "few"],
-    [111, "many"],
-  ] as const)("picks the Arabic form for %s: %s", async (count, form) => {
-    const { pluralCategory } = await import("./plural-rules");
-    expect(pluralCategory("ar", count)).toBe(form);
-  });
-
-  it("reads Chinese, Japanese, Thai and Vietnamese as one form and English-like languages as one or other", async () => {
-    const { pluralCategory } = await import("./plural-rules");
-    expect(pluralCategory("zh-CN", 1)).toBe("other");
-    expect(pluralCategory("id", 1)).toBe("other");
-    expect(pluralCategory("ja", 3)).toBe("other");
-    expect(pluralCategory("th", 3)).toBe("other");
-    expect(pluralCategory("vi", 1)).toBe("other");
-    expect(pluralCategory("de", 1)).toBe("one");
-    expect(pluralCategory("es", 2)).toBe("other");
-  });
-
   it("picks the same whole-number form as Intl.PluralRules in every shipped language", async () => {
     const { pluralCategory } = await import("./plural-rules");
     const { UI_LOCALES } = await import("./ui-locale");

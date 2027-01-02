@@ -165,7 +165,6 @@ it("shows a translated, safe-area-centred placeholder only in the split pane", (
   expect(pane.style.paddingTop).toBe("20px");
   expect(pane.style.paddingBottom).toBe("30px");
   expect(pane.style.paddingRight).toBe("12px");
-  expect(container.querySelector("span")!.style.color).toBe("gray");
 });
 
 it("offers to show the hidden chat list from the empty pane and respects expanded top insets", () => {

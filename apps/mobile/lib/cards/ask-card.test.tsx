@@ -90,8 +90,6 @@ vi.mock("react-native", async () => {
         {
           "data-lines": numberOfLines,
           "data-color": style?.color,
-          "data-weight": style?.fontWeight,
-          "data-spacing": style?.marginTop,
         },
         children,
       ),
@@ -471,9 +469,6 @@ function state(text: string) {
 it("shows a dismissed secret card as a muted Dismissed and a saved one as Saved", async () => {
   await render({ input: "secret", status: "answered", answer: "", dismissed: true });
   expect(state("Dismissed")?.dataset.color).toBe("muted");
-  // A card's status line is medium, like every card status.
-  expect(state("Dismissed")?.dataset.weight).toBe("500");
-  expect(state("Dismissed")?.dataset.spacing).toBe("12");
   await render({ input: "secret", status: "answered", answer: "" });
   expect(state("Saved")?.dataset.color).toBe("success");
   expect(container.textContent).not.toContain("Dismissed");

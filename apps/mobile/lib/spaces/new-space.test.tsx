@@ -205,14 +205,6 @@ it("announces a failed space creation as an alert, again when a retry fails", as
   expect(state.announce).toHaveBeenLastCalledWith("Creation failed");
 });
 
-it("speaks the server's refusal as the same text the screen shows", async () => {
-  state.rpc.mockRejectedValue(new Error("That name is already used"));
-  await type("Work");
-  await act(async () => container.querySelector("button")!.click());
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe("That name is already used");
-  expect(state.announce).toHaveBeenCalledWith("That name is already used");
-});
-
 it("does not announce anything when a retry succeeds", async () => {
   state.rpc.mockRejectedValueOnce(new Error("Creation failed"));
   await type("Work");

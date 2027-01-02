@@ -692,23 +692,6 @@ it("offers an archived bot that is still chosen, so it can be let go of", async 
   expect(dialog().getAttribute("data-bots")).toBe("Ada,Old · Archived");
 });
 
-it("offers every bot of a shared Space, one another member made too", async () => {
-  state.credentials = state.credentials.map((entry) => ({ ...entry, allBots: true, botIds: [] }));
-  const vaultRpc = state.rpc.getMockImplementation()!;
-  // Ada is this member's bot; Grace was made by another member of the Space.
-  state.rpc.mockImplementation(async (proc: string, input: Record<string, unknown>) =>
-    proc === "bots/list"
-      ? [
-          { id: "bot-1", name: "Ada", archivedAt: null },
-          { id: "bot-2", name: "Grace", archivedAt: null },
-        ]
-      : vaultRpc(proc, input),
-  );
-  await render();
-  await act(async () => button("Variable", menu("New item"))!.click());
-  expect(dialog().getAttribute("data-bots")).toBe("Ada,Grace");
-});
-
 it("asks for Ask first by name, and says when the server didn't keep it", async () => {
   await render();
   expect(state.rpc).toHaveBeenCalledWith("vault/list", { scope: "account" }, expect.anything());

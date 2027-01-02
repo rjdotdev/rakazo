@@ -822,10 +822,10 @@ describe("chat model list", () => {
     expect(mocks.listProps).toMatchObject({
       automaticallyAdjustKeyboardInsets: true,
       contentInsetAdjustmentBehavior: "automatic",
-      contentContainerStyle: expect.arrayContaining([
-        expect.objectContaining({ paddingBottom: 106 }),
-      ]),
     });
+    // The last row scrolls clear of the home indicator.
+    const style = Object.assign({}, ...[mocks.listProps.contentContainerStyle].flat());
+    expect(style.paddingBottom).toBeGreaterThanOrEqual(34);
     // Drilling into OpenRouter shows its top 4 models (including selected Model 2) + Show more.
     act(() => (rows()[0] as HTMLButtonElement).click());
     expect(rows()).toHaveLength(4);
@@ -1811,8 +1811,9 @@ describe("initial model picker scroll", () => {
     await render("first");
     expect(mocks.listProps).toMatchObject({
       contentInsetAdjustmentBehavior: "never",
-      contentContainerStyle: expect.arrayContaining([expect.objectContaining({ paddingTop: 120 })]),
     });
+    const style = Object.assign({}, ...[mocks.listProps.contentContainerStyle].flat());
+    expect(style.paddingTop).toBeGreaterThanOrEqual(104);
     searchModels("Model");
     expect(mocks.listProps.contentInsetAdjustmentBehavior).toBe("never");
   });

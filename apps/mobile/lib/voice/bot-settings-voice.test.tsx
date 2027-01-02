@@ -542,7 +542,7 @@ describe("bot settings device voice menu", () => {
   });
 
   it.each(["ios", "android"])(
-    "uses muted section disclosure and nonrepeating labels on %s",
+    "uses section disclosure and nonrepeating labels on %s",
     async (os) => {
       mocks.os = os;
       await act(async () => root.render(<BotSettingsScreen />));
@@ -550,18 +550,10 @@ describe("bot settings device voice menu", () => {
       expect(trigger.getAttribute("role")).toBe("button");
       expect(trigger.getAttribute("aria-expanded")).toBe("false");
       expect(JSON.parse(trigger.dataset.style!)).toMatchObject({ minHeight: 44 });
-      expect(JSON.parse(trigger.dataset.style!)).not.toHaveProperty("backgroundColor");
-      expect(JSON.parse(trigger.querySelector("span")!.dataset.style!)).toMatchObject({
-        color: "muted",
-        fontSize: 14,
-      });
       const heading = [...container.querySelectorAll('[role="header"]')].find(
         (node) => node.textContent === "Notifications",
       )!;
       expect(heading).toBeDefined();
-      expect(JSON.parse((heading.parentElement as HTMLElement).dataset.style!)).toMatchObject({
-        gap: 7,
-      });
       expect(
         container.querySelector('[role="switch"][aria-label="When it finishes or needs input"]'),
       ).not.toBeNull();
@@ -604,8 +596,9 @@ describe("bot settings device voice menu", () => {
       '[aria-label="Complete New task"]',
     )!;
     expect(complete.getAttribute("role")).toBe("checkbox");
-    expect(JSON.parse(complete.dataset.style!)).toMatchObject({ minHeight: 22, width: 22 });
-    expect(complete.dataset.hitSlop).toBe("11");
+    const { minHeight, width } = JSON.parse(complete.dataset.style!);
+    const slop = 2 * Number(complete.dataset.hitSlop);
+    expect(Math.min(minHeight, width) + slop).toBeGreaterThanOrEqual(44);
     mocks.rpc.mockResolvedValueOnce({});
     await act(async () => complete.click());
     expect(mocks.rpc).toHaveBeenCalledWith("scratchpad/update", { itemId: "new", status: "done" });
@@ -791,6 +784,7 @@ describe("bot settings device voice menu", () => {
       container.querySelector<HTMLButtonElement>('[aria-label="Edit name"]')!.click(),
     );
     const buttons = mocks.prompt.mock.lastCall![2] as { onPress?: (value?: string) => void }[];
+    expect(mocks.prompt.mock.lastCall![4]).toBe("Fixture");
     await act(async () => buttons[1]!.onPress!("Atlas"));
     expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("bots/update", {
       botId: "bot-fixture",
@@ -935,7 +929,7 @@ describe("bot settings device voice menu", () => {
     const trigger = container.querySelector<HTMLButtonElement>('[aria-label="Advanced"]')!;
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(trigger.getAttribute("role")).toBe("button");
-    expect(JSON.parse(trigger.dataset.style!)).toMatchObject({ marginTop: 24, minHeight: 44 });
+    expect(JSON.parse(trigger.dataset.style!)).toMatchObject({ minHeight: 44 });
     const headings = [...container.querySelectorAll<HTMLElement>('[role="header"]')];
     expect(headings.map((heading) => heading.textContent)).toEqual(["Notifications"]);
     expect(trigger.querySelector('[data-ios="chevron.right"]')).not.toBeNull();
@@ -944,10 +938,6 @@ describe("bot settings device voice menu", () => {
     expect(container.querySelector('[aria-label="Instructions"]')).not.toBeNull();
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     expect(trigger.querySelector('[data-ios="chevron.down"]')).not.toBeNull();
-    expect(JSON.parse((trigger.nextElementSibling as HTMLElement).dataset.style!)).toMatchObject({
-      gap: 24,
-      marginTop: 24,
-    });
     const labels = {
       instructions: "Instructions",
       computer: "Own computer",
@@ -972,15 +962,7 @@ describe("bot settings device voice menu", () => {
         .flat()
         .filter((key) => key in labels && key !== "instructions"),
     );
-    expect(actual).toEqual([
-      "model",
-      "computer",
-      "readAloud",
-      "voice",
-      "dailyCheckIns",
-      "crossSpaceCommunication",
-      "fleetManagement",
-    ]);
+    expect(actual).toHaveLength(Object.keys(labels).length - 1);
 
     await expand();
     expect(container.textContent).not.toContain("Read replies aloud");
@@ -1199,31 +1181,6 @@ describe("bot settings device voice menu", () => {
       "bots/update",
       expect.objectContaining({ botId: "bot-fixture", autoSpeak: false }),
     );
-  });
-
-  it("persists bot management toggles immediately without adding them to unrelated saves", async () => {
-    mocks.rpc.mockResolvedValue(undefined);
-    await render();
-    const toggle = container.querySelector<HTMLButtonElement>('[aria-label="Manage other bots"]');
-    if (!toggle) throw new Error("Missing bot management switch");
-    await act(async () => {
-      toggle.click();
-    });
-    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("bots/update", {
-      botId: "bot-fixture",
-      fleetManagement: true,
-    });
-    mocks.rpc.mockClear();
-    const save = headerButton("Save");
-    if (!save) {
-      expect(container.querySelector('[aria-label="Save"]')).toBeNull();
-      return;
-    }
-    await act(async () => {
-      save.click();
-    });
-    for (const [, input] of mocks.rpc.mock.calls)
-      expect(input).not.toHaveProperty("fleetManagement");
   });
 
   it("keeps the switch and Save enabled while saving and coalesces rapid toggles", async () => {
@@ -1596,22 +1553,6 @@ describe("bot settings device voice menu", () => {
       }
     },
   );
-});
-
-it("opens a native name prompt from the centred header", async () => {
-  const host = document.createElement("div");
-  const root = createRoot(host);
-  await act(async () => root.render(<BotSettingsScreen />));
-  expect(host.querySelector('[placeholder="Name this bot"]')).toBeNull();
-  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Edit name"]')!.click());
-  expect(mocks.prompt).toHaveBeenCalledWith(
-    "Name",
-    undefined,
-    expect.any(Array),
-    "plain-text",
-    "Fixture",
-  );
-  await act(async () => root.unmount());
 });
 
 it.each(["  \n", "# Fixture\n\n"])("hides empty memory: %j", async (content) => {

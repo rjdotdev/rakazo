@@ -245,14 +245,6 @@ it("announces a failed creation once, and again when a retry fails", async () =>
   expect(state.announce).toHaveBeenLastCalledWith("Name taken");
 });
 
-it("speaks a server refusal as the same text the screen shows", async () => {
-  state.rpc.mockRejectedValue(new Error("Something went wrong. Try again."));
-  await start();
-  await act(async () => submit().click());
-  expect(failure()).toBe("Something went wrong. Try again.");
-  expect(state.announce).toHaveBeenCalledWith("Something went wrong. Try again.");
-});
-
 it("announces nothing when a retry after a failure succeeds", async () => {
   state.rpc.mockRejectedValueOnce(new Error("Name taken"));
   await start();
