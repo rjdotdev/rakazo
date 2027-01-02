@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   scrollTo: vi.fn(),
   reportVisibleRows: true,
   headerInset: 0,
+  bottomInset: 34,
   focused: true,
   platform: "ios",
   connected: true,
@@ -119,7 +120,7 @@ vi.mock("../layout/side-insets", () => ({
   useSheetPadding: () => ({}),
 }));
 vi.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ bottom: 34 }),
+  useSafeAreaInsets: () => ({ bottom: mocks.bottomInset }),
   SafeAreaView: ({ children }: { children: ReactNode }) => createElement("div", {}, children),
 }));
 vi.mock("../layout/floating-header", () => ({ useFloatingHeaderInset: () => mocks.headerInset }));
@@ -711,6 +712,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.reportVisibleRows = true;
   mocks.headerInset = 0;
+  mocks.bottomInset = 34;
   mocks.focused = true;
   mocks.platform = "ios";
   mocks.connected = true;
@@ -824,8 +826,12 @@ describe("chat model list", () => {
       contentInsetAdjustmentBehavior: "automatic",
     });
     // The last row scrolls clear of the home indicator.
-    const style = Object.assign({}, ...[mocks.listProps.contentContainerStyle].flat());
-    expect(style.paddingBottom).toBeGreaterThanOrEqual(34);
+    const paddingBottom = () =>
+      Object.assign({}, ...[mocks.listProps.contentContainerStyle].flat()).paddingBottom;
+    const padded = paddingBottom();
+    mocks.bottomInset = 0;
+    await act(async () => root.render(<BotModelScreen />));
+    expect(padded - paddingBottom()).toBe(34);
     // Drilling into OpenRouter shows its top 4 models (including selected Model 2) + Show more.
     act(() => (rows()[0] as HTMLButtonElement).click());
     expect(rows()).toHaveLength(4);

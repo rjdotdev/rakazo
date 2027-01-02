@@ -118,6 +118,11 @@ describe("computer recovery transitions", () => {
     },
   );
 
+  it("leaves only a running computer as it was when its replacement fails while saving", () => {
+    expect(failedReplacementState("running", "saving", true)).toBe("running");
+    expect(failedReplacementState("booting", "saving", true)).toBe("error");
+  });
+
   it("preserves isolation across replacement failures only until the stop commits", () => {
     expect(failedReplacementState("quarantined", "recreating", false)).toBe("quarantined");
     expect(failedReplacementState("quarantined", "stopped", false)).toBeUndefined();
