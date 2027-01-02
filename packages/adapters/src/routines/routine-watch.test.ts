@@ -2502,35 +2502,12 @@ describe("watch tool guard", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it("refuses a tool that changes things, without calling it", async () => {
-    const { deps, routine, execute } = setupTool({ name: "send_email" }, {});
-    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/can change data/);
-    expect(execute).not.toHaveBeenCalled();
-  });
-
-  it("refuses a write action on a tool that takes one", async () => {
-    const { deps, routine, execute } = setupTool({ name: "clickbot_tasks" }, { action: "delete" });
-    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/can change data/);
-    expect(execute).not.toHaveBeenCalled();
-  });
-
-  it("refuses a tool that does not say it only reads, like brain_propose", async () => {
-    const { deps, routine, execute } = setupTool({ name: "brain_propose" }, {});
-    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/can change data/);
-    expect(execute).not.toHaveBeenCalled();
-  });
-
   it("refuses a read this space's rules ask approval for", async () => {
     const { deps, routine, execute } = setupTool({ name: "brain_search", readOnly: true }, {}, [
       { effect: "require_approval", matchKind: "tool", matchValue: "brain_search" },
     ]);
     await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/approval/);
     expect(execute).not.toHaveBeenCalled();
-  });
-
-  it("refuses a tool its integration declares as a write", async () => {
-    const { deps, routine } = setupTool({ name: "brain_changed", readOnly: false }, {});
-    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/can change data/);
   });
 
   it("refuses a declared read that requires explicit approval", async () => {

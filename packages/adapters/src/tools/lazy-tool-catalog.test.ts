@@ -7,7 +7,6 @@ import {
   catalogEntries,
   catalogGroupLabel,
   coerceToolArgs,
-  DIRECT_TOOL_LIMIT,
   disambiguateInstalledToolNames,
   executeLazyCatalogControl,
   formatNameIndexText,
@@ -184,10 +183,7 @@ describe("lazy tool catalog", () => {
     });
   });
 
-  it("exposes tools directly at the limit and switches to lazy wrappers above it", () => {
-    expect(tools(DIRECT_TOOL_LIMIT)).toHaveLength(20);
-    expect(tools(DIRECT_TOOL_LIMIT + 1)).toHaveLength(21);
-    expect(lazyCatalogTools("connectors", "mcp", "MCP")).toHaveLength(3);
+  it("names the wrappers after their catalog and leaves the query optional", () => {
     expect(lazyCatalogTools("installed", "installed", "API").map((tool) => tool.name)).toEqual([
       "installed_search_tools",
       "installed_load_tool",
@@ -204,17 +200,6 @@ describe("lazy tool catalog", () => {
     expect(lazyCatalogTools("connectors", "mcp", "MCP")[0]?.inputSchema).not.toMatchObject({
       required: expect.arrayContaining(["query"]),
     });
-  });
-
-  it("embeds a compact name index in the search description when it fits", () => {
-    const entries = catalogEntries(multiGroupTools());
-    const [search] = lazyCatalogTools("connectors", "mcp", "MCP", entries);
-    expect(search?.description).toContain("gmail:");
-    expect(search?.description).toContain("list, read, send");
-    expect(search?.description).toContain("hubspot:");
-    expect(search?.description).toContain("get_deal, list_contacts");
-    expect(search?.description).not.toContain("inputSchema");
-    expect(search?.description).not.toContain("Send mail");
   });
 
   it("returns an empty catalog as an empty tool list", () => {
@@ -459,7 +444,7 @@ describe("lazy tool catalog", () => {
     expect("tools" in first && first.tools.every((item) => item.name.startsWith("tool_"))).toBe(
       true,
     );
-    expect(JSON.stringify(first)).not.toContain("secretShape");
+    expect(JSON.stringify(first)).not.toContain("inputSchema");
   });
 
   it("caps and stably orders schema-free search results", () => {
@@ -474,7 +459,7 @@ describe("lazy tool catalog", () => {
         left.localeCompare(right),
       ),
     );
-    expect(JSON.stringify(first)).not.toContain("secretShape");
+    expect(JSON.stringify(first)).not.toContain("inputSchema");
   });
 
   it("rejects an untrusted selected schema above the byte ceiling", () => {

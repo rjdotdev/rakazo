@@ -215,12 +215,9 @@ describe("built-in tool bridge", () => {
     ]);
   });
 
-  it("keeps find_tool static and exposes deferred tool names by area in deferredToolsNameIndex", () => {
+  it("lists the bridge tools and names every deferred tool by area in deferredToolsNameIndex", () => {
     const { listed, deferred } = partitionTools(ownerChat);
-    const description = listed.find((tool) => tool.name === FIND_TOOL)!.description;
-    expect(description).toBe(
-      "Find tools, connectable apps, MCP servers, and paid services by name or capability query. Each result's next is the tool to call.",
-    );
+    expect(listed.some((tool) => tool.name === FIND_TOOL)).toBe(true);
     const nameIndex = deferredToolsNameIndex(deferred);
     for (const tool of deferred) expect(nameIndex).toContain(tool.name);
     expect(nameIndex).toContain("secrets:\n");

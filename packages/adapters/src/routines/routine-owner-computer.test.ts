@@ -9,8 +9,9 @@ import {
 
 describe("routineComputerFingerprint", () => {
   it("hashes the routine prompt deterministically", () => {
-    expect(routineComputerFingerprint("Check the backups")).toEqual(expect.any(String));
-    expect(routineComputerFingerprint("@backups then report")).toEqual(expect.any(String));
+    const approved = routineComputerFingerprint("Check the backups");
+    expect(routineComputerFingerprint("Check the backups")).toBe(approved);
+    expect(routineComputerFingerprint("Check the backups.")).not.toBe(approved);
   });
 });
 
