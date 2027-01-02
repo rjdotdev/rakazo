@@ -234,16 +234,12 @@ describe("hold to talk", () => {
 
     // The pointer hovers the button for the whole hold, so the outline hover colours
     // (a grey fill in dark, dark text) must give way to the recording colours.
-    expect(classes).toEqual(
-      expect.arrayContaining([
-        "bg-destructive-fill",
-        "hover:bg-destructive-fill",
-        "dark:hover:bg-destructive-fill",
-        "text-destructive-foreground",
-        "hover:text-destructive-foreground",
-      ]),
-    );
-    expect(classes).not.toContain("dark:hover:bg-input/50");
-    expect(classes).not.toContain("hover:text-foreground");
+    for (const property of ["bg", "text"]) {
+      const resting = classes.find((name) => name.startsWith(`${property}-destructive`));
+      expect(resting).toBeDefined();
+      const hovered = classes.filter((name) => name.includes(`hover:${property}-`));
+      expect(hovered.length).toBeGreaterThan(0);
+      for (const name of hovered) expect(name.split(":").at(-1)).toBe(resting);
+    }
   });
 });

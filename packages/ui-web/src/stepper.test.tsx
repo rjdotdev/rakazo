@@ -17,7 +17,7 @@ describe("Stepper", () => {
 
     expect(html.match(/class="sr-only">Erledigt<\/span>/g)).toHaveLength(1);
     expect(html.match(/aria-current="step"/g)).toHaveLength(1);
-    expect(html.match(/<span aria-hidden="true" class="relative grid size-8/g)).toHaveLength(3);
+    expect(html.match(/<span aria-hidden="true" class="[^"]*rounded-full/g)).toHaveLength(3);
   });
 
   it("names a step that can be reopened with its title and status, whatever its id", () => {

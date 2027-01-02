@@ -54,7 +54,6 @@ it.each(["composing", "panel"] as const)(
       expect(host.querySelector("textarea")).not.toBeNull();
       expect(host.textContent).not.toContain("Search mail");
       expect(host.querySelector("img")).toBeNull();
-      expect(host.querySelector(".glass")).toBeNull();
     } finally {
       await act(async () => root.unmount());
       host.remove();

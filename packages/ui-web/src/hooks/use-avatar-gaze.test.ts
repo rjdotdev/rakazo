@@ -31,7 +31,7 @@ describe("avatarGaze", () => {
       [0, 44],
       [100, -40],
     ] as const) {
-      const [x, y] = numbers(avatarGaze(dx, dy, 36, 100)?.eyes ?? "0 0");
+      const [x, y] = numbers(avatarGaze(dx, dy, 36, 100)!.eyes);
       expect(Math.abs(x!)).toBeLessThanOrEqual(18.1);
       expect(Math.abs(y!)).toBeLessThanOrEqual(14.7);
     }

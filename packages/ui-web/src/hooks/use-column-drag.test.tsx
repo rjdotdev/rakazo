@@ -126,9 +126,12 @@ describe("useColumnDrag", () => {
     expect(doneCol.dataset.dropTarget).toBe("false");
   });
 
-  it("disables dragging when disabled or without onMove", async () => {
+  it.each([
+    ["disabled", { disabled: true, onMove: () => {} }],
+    ["without onMove", {}],
+  ])("does not let a card be dragged when %s", async (_case, props) => {
     await act(async () =>
-      root.render(<TestBoard items={[{ id: "card-1", column: "open" }]} disabled />),
+      root.render(<TestBoard items={[{ id: "card-1", column: "open" }]} {...props} />),
     );
     const card = host.querySelector<HTMLButtonElement>("[data-card='card-1']")!;
     expect(card.draggable).toBe(false);

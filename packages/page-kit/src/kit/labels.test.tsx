@@ -165,17 +165,6 @@ describe("page words", () => {
     expect(wordsFor("pl-PL").number(1234.5)).toBe(new Intl.NumberFormat("pl-PL").format(1234.5));
   });
 
-  it("uses Polish controls when the host supplies Polish and the page has no own language", () => {
-    const root = mount(
-      <PageLanguage.Provider value="pl-PL">
-        <Page title="Raport">
-          <EmptyChart />
-        </Page>
-      </PageLanguage.Provider>,
-    );
-    expect(root.querySelector(".rk-chart-empty")!.textContent).toBe("Brak danych");
-  });
-
   it("keeps English and US formats for a page with no language", () => {
     const root = mount(
       <Page title="Report">

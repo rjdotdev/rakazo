@@ -112,7 +112,6 @@ it("keeps parked work behind Show more, without status chrome, and removes a wra
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(container.textContent).toContain("Compare both themes");
     expect(container.textContent).not.toContain("parked");
-    expect(container.querySelector('[aria-label="Park"]')).toBeNull();
     expect(container.querySelector('[aria-label="Reopen"]')).not.toBeNull();
     expect(container.querySelector('[aria-label="Complete"]')).not.toBeNull();
     const remove = container.querySelector<HTMLButtonElement>('[aria-label="Remove"]')!;

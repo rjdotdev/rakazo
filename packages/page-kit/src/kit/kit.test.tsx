@@ -410,12 +410,13 @@ describe("page kit", () => {
       const [left = 0, , width = 0] = (box?.[1] ?? "").split(" ").map(Number);
       return { left, right: left + width };
     };
-    expect(view([{ from: "sent", to: "done" }])).toEqual({ left: -2, right: 90 });
-    expect(view([{ from: "sent", to: "done", label: "Next" }])).toEqual({ left: -2, right: 90 });
-    // Centred under 88px nodes, about 270px of label reaches past both sides.
+    const plain = view([{ from: "sent", to: "done" }]);
+    expect(plain.right).toBeGreaterThan(plain.left);
+    expect(view([{ from: "sent", to: "done", label: "Next" }])).toEqual(plain);
+    // Centred under narrower nodes, a long label reaches past both sides.
     const centred = view([{ from: "sent", to: "done", label: long }]);
-    expect(centred.left).toBeLessThan(-80);
-    expect(centred.right).toBeGreaterThan(80 + 88);
+    expect(centred.left).toBeLessThan(plain.left - 50);
+    expect(centred.right).toBeGreaterThan(plain.right + 50);
     // A loop back runs right of the nodes, so its label reaches further right than left.
     const loop = view([
       { from: "sent", to: "done" },
@@ -454,18 +455,15 @@ describe("page kit", () => {
     ).nodes;
     expect(node!.labelLines.every((line) => [...line].length <= 11)).toBe(true);
     expect(node!.detailLines.every((line) => [...line].length <= 13)).toBe(true);
-    expect(node!.width).toBe(208);
-    expect(node!.height).toBe(20 + 3 * 19 + 3 * 17);
-    const [short] = layoutDiagram([{ id: "short", label: "日本語の処理" }], [], false, false).nodes;
-    expect(short!.width).toBe(122);
-    const [english] = layoutDiagram(
-      [{ id: "en", label: "Review changes" }],
-      [],
-      false,
-      false,
-    ).nodes;
-    expect(english!.width).toBe(138);
-    expect(english!.labelLines).toEqual(["Review changes"]);
+    expect(node!.labelLines).toHaveLength(3);
+    expect(node!.detailLines).toHaveLength(3);
+    const single = (label: string) =>
+      layoutDiagram([{ id: "one", label }], [], false, false).nodes[0]!;
+    expect(node!.height).toBeGreaterThan(single("Review changes").height);
+    // A wide character takes the room of two narrow ones.
+    expect(single("日本語の処理").width).toBe(single("twelve chars").width);
+    expect(single("Review changes").width).toBeGreaterThan(single("twelve chars").width);
+    expect(single("Review changes").labelLines).toEqual(["Review changes"]);
   });
 
   it("marks only the chosen segment pressed and accepts plain string options", () => {

@@ -256,7 +256,7 @@ vi.mock("react-native-enriched-markdown", async () => {
   return { EnrichedMarkdownText };
 });
 
-import { darkTokens, lightTokens, MAX_FONT_SCALE } from "@rakazo/ui-tokens";
+import { darkTokens, lightTokens, MAX_FONT_SCALE, typeScale } from "@rakazo/ui-tokens";
 import { themes } from "prism-react-renderer";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -501,8 +501,8 @@ describe("native markdown prose fences", () => {
       ).not.toBeNull();
       expect(textStyle(html, draft)).toMatchObject({
         "data-color": lightTokens.foreground,
-        "data-font-size": "17",
-        "data-line-height": "22",
+        "data-font-size": String(typeScale.body.fontSize),
+        "data-line-height": String(typeScale.body.lineHeight),
       });
       expect(textStyle(html, draft)["data-font-family"]).toBeUndefined();
     },
@@ -1260,15 +1260,15 @@ describe("long user messages", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("sets user message text at 17pt on a 22pt line", () => {
+  it("sets user message text in the body size", () => {
     const user = renderToStaticMarkup(
       <LinkifiedText color={darkTokens.foreground} linkColor={darkTokens.link} palette={darkTokens}>
         {"Plain message."}
       </LinkifiedText>,
     );
     expect(textStyle(user, "Plain message.")).toMatchObject({
-      "data-font-size": "17",
-      "data-line-height": "22",
+      "data-font-size": String(typeScale.body.fontSize),
+      "data-line-height": String(typeScale.body.lineHeight),
     });
   });
 });

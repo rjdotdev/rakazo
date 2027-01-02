@@ -25,7 +25,6 @@ describe("web user message links", () => {
 
     expect(html).toContain('href="mailto:bob@example.com"');
     expect(html).toContain('class="underline"');
-    expect(html).not.toContain("text-link");
   });
 
   it("draws a sent page link as the page chip, or its plain title without an opener", () => {

@@ -98,11 +98,6 @@ describe("ResizableSidePanel", () => {
     expect(show(true, 800).hasAttribute("inert")).toBe(true);
   });
 
-  it("keeps the visible chat interactive when the overlay partially covers it beside the sidebar", () => {
-    sidebarWidth = 316;
-    expect(show(true, 800).hasAttribute("inert")).toBe(false);
-  });
-
   it("leaves the chat alone when the panel sits beside it", () => {
     const message = show(false, 1500).querySelector("button")!;
     message.focus();

@@ -34,11 +34,15 @@ it("uses the same inset tile for artwork, missing artwork, and failed artwork", 
   expect(stack.getAttribute("aria-hidden")).toBe("true");
   expect(tiles).toHaveLength(3);
   for (const tile of tiles) {
-    expect(tile.style.width).toBe("24px");
-    expect(tile.style.height).toBe("24px");
-    expect(tile.style.padding).toBe("4px");
+    expect(Number.parseFloat(tile.style.padding)).toBeGreaterThan(0);
+    for (const side of ["width", "height", "padding"] as const)
+      expect(tile.style[side]).toBe(tiles[0]!.style[side]);
   }
-  expect(tiles.map((tile) => tile.style.marginLeft)).toEqual(["0px", "-2px", "-2px"]);
+  expect(tiles.map((tile) => Number.parseFloat(tile.style.marginLeft) < 0)).toEqual([
+    false,
+    true,
+    true,
+  ]);
   expect(tiles.map((tile) => tile.style.zIndex)).toEqual(["0", "1", "2"]);
   expect(tiles[1]!.textContent).toBe("N");
   await act(async () => tiles[2]!.querySelector("img")!.dispatchEvent(new Event("error")));
@@ -47,20 +51,23 @@ it("uses the same inset tile for artwork, missing artwork, and failed artwork", 
 });
 
 it("scales its geometry and retries replacement artwork", async () => {
-  const render = async (logo: string) =>
+  const render = async (logo: string, size = 30) =>
     act(async () =>
       root.render(
         <AppMarkStack
-          size={30}
+          size={size}
           ringClassName="ring-card"
           marks={[{ name: "App", logo }, { name: "" }]}
         />,
       ),
     );
-  await render("https://example.test/old.svg");
+  await render("https://example.test/old.svg", 60);
   const tile = host.querySelector<HTMLElement>("span > span")!;
+  expect(tile.style.width).toBe("60px");
+  const largePadding = Number.parseFloat(tile.style.padding);
+  await render("https://example.test/old.svg");
   expect(tile.style.width).toBe("30px");
-  expect(tile.style.padding).toBe("5px");
+  expect(Number.parseFloat(tile.style.padding)).toBeCloseTo(largePadding / 2);
   expect(tile.nextElementSibling?.textContent).toBe("?");
   await act(async () => tile.querySelector("img")!.dispatchEvent(new Event("error")));
   expect(tile.textContent).toBe("A");

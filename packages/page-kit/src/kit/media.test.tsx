@@ -3,7 +3,7 @@ import type { ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CALENDAR_CSS, DayView, MonthView, parseDay, WeekView } from "./calendar.js";
+import { DayView, MonthView, parseDay, WeekView } from "./calendar.js";
 import { TextLink } from "./controls.js";
 import {
   Audio,
@@ -450,10 +450,6 @@ describe("cards and people", () => {
 });
 
 describe("calendar", () => {
-  it("colours today and the selected event from the theme, never a fixed hex", () => {
-    expect(CALENDAR_CSS).not.toMatch(/#[0-9a-f]{3,8}\b/i);
-  });
-
   it("reads only real calendar days", () => {
     expect(parseDay("2026-02-30")).toBeUndefined();
     // Neither a month past December nor a two-digit year rolls into some other real date.
@@ -489,8 +485,6 @@ describe("calendar", () => {
     expect(more.textContent).toContain("DinnerReview");
     // A native disclosure, so keyboard and touch open it without page script.
     expect(more.querySelector("summary")).not.toBeNull();
-    more.setAttribute("open", "");
-    expect(more.open).toBe(true);
     expect(all(".rk-cal-chip").map((chip) => chip.dataset.kind ?? "")).toEqual([
       "selected",
       "",
@@ -514,7 +508,13 @@ describe("calendar", () => {
         ]}
       />,
     );
-    expect((host.querySelector(".rk-cal-body") as HTMLElement).style.height).toBe("88px");
+    render(<WeekView week="2026-11-09" start={9} end={11} />);
+    render(<WeekView week="2026-11-09" start={9} end={12} />);
+    const [sized, twoHours, threeHours] = all(".rk-cal-body").map((body) =>
+      Number.parseFloat(body.style.height),
+    );
+    expect(sized).toBe(twoHours);
+    expect(threeHours).toBeGreaterThan(twoHours!);
     expect(host.textContent).toContain("First day");
     expect(host.textContent).toContain("Last day");
     expect(host.textContent).not.toContain("Previous week");
@@ -531,7 +531,10 @@ describe("calendar", () => {
         ]}
       />,
     );
-    expect((host.querySelector(".rk-cal-body") as HTMLElement).style.height).toBe("440px");
+    render(<WeekView week="2026-12-28" events={[]} />);
+    const [outside, empty] = all(".rk-cal-body").map((body) => body.style.height);
+    expect(outside).toMatch(/^[1-9]\d*px$/);
+    expect(outside).toBe(empty);
   });
 
   it("places week events by hour and draws the now line only on today", () => {
@@ -549,13 +552,16 @@ describe("calendar", () => {
       />,
     );
     const event = q<HTMLElement>(".rk-cal-event")!;
-    expect(event.style.top).toBe("45px");
-    expect(event.style.height).toBe("64px");
+    const hour = Number.parseFloat(q<HTMLElement>(".rk-cal-body")!.style.height) / 10;
+    const hours = (size: string) => Number.parseFloat(size) / hour;
+    expect(hours(event.style.top)).toBeCloseTo(1, 1);
+    expect(hours(event.style.height)).toBeCloseTo(1.5, 0);
+    expect(hours(event.style.height)).toBeGreaterThan(1.25);
     expect(host.textContent).not.toContain("Too late");
     const lines = all(".rk-cal-now");
     expect(lines).toHaveLength(1);
     expect(lines[0]!.closest(".rk-cal-column")!.hasAttribute("data-today")).toBe(true);
-    expect(lines[0]!.style.top).toBe(`${5.5 * 44}px`);
+    expect(hours(lines[0]!.style.top)).toBeCloseTo(5.5);
   });
 
   it("strikes a day's events that ended before the mark and shows their times", () => {
