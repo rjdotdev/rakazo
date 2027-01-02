@@ -3,6 +3,7 @@ import type { ModelRoleView } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
   OPENAI_COMPATIBLE_PROVIDER_ID,
+  OPENAI_COMPATIBLE_PROVIDER_NAME,
   providerDisplayName,
   savedCompatibleEndpointMatches,
 } from "@rakazo/contracts";
@@ -299,10 +300,12 @@ export default function Models() {
         auth: option.auth,
         label:
           option.apiLabel ??
-          providerDisplayName(
-            localizeModelEntry(byId.get(option.provider) ?? { provider: option.provider }),
-            option.auth,
-          ),
+          (option.provider === OPENAI_COMPATIBLE_PROVIDER_ID
+            ? OPENAI_COMPATIBLE_PROVIDER_NAME
+            : providerDisplayName(
+                localizeModelEntry(byId.get(option.provider) ?? { provider: option.provider }),
+                option.auth,
+              )),
       }),
     );
   }, [catalog]);

@@ -17,6 +17,7 @@ import { errorText } from "../lib/api/user-error";
 import { verifiedScope } from "../lib/api/verified-scope";
 import { replaceWithSignIn } from "../lib/auth/auth-routing";
 import { selectWidgetSpace } from "../lib/inbox/publish-home-bots";
+import { getSettledStartupSession } from "../lib/inbox/startup-session";
 import { useMobileTokens } from "../lib/native/native";
 import {
   threadRouteSpaceOnFocus,
@@ -43,13 +44,26 @@ export default function ThreadRoute() {
 function ThreadContent({ focused }: { focused: boolean }) {
   const generation = useSyncExternalStore(subscribeSessionGeneration, currentSessionGeneration);
   const ready = useSyncExternalStore(subscribeSessionGeneration, currentReadySessionGeneration);
-  const [owner, setOwner] = useState<ThreadOwner | null>(() =>
-    confirmedOwner?.generation === generation &&
-    generation === ready &&
-    confirmedOwner.apiBase === currentApiBase()
-      ? confirmedOwner
-      : null,
-  );
+  const [owner, setOwner] = useState<ThreadOwner | null>(() => {
+    const apiBase = currentApiBase();
+    if (
+      confirmedOwner?.generation === generation &&
+      generation === ready &&
+      confirmedOwner.apiBase === apiBase
+    ) {
+      return confirmedOwner;
+    }
+    const startup = getSettledStartupSession();
+    if (startup?.hasSession && startup.userId && generation === ready) {
+      return {
+        key: JSON.stringify([apiBase, startup.userId]),
+        generation,
+        userId: startup.userId,
+        apiBase,
+      };
+    }
+    return null;
+  });
   const tokens = useMobileTokens();
   const { t } = useLingui();
   const router = useRouter();

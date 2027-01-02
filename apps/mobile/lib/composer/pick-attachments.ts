@@ -43,10 +43,19 @@ function loadImageManipulator() {
   return imageManipulator;
 }
 
-function photoName(asset: ImagePicker.ImagePickerAsset, id: string | number): string {
+function isVideoAsset(asset: ImagePicker.ImagePickerAsset): boolean {
+  return asset.type === "video" || Boolean(asset.mimeType?.startsWith("video/"));
+}
+
+function libraryAssetName(asset: ImagePicker.ImagePickerAsset, id: string | number): string {
   const mimeType = asset.mimeType;
-  const extension = mimeType?.startsWith("image/") ? attachmentExtensionForMimeType(mimeType) : "";
-  return asset.fileName ?? `photo-${id}${extension || ".jpg"}`;
+  const video = isVideoAsset(asset);
+  const extension =
+    mimeType?.startsWith("image/") || mimeType?.startsWith("video/")
+      ? attachmentExtensionForMimeType(mimeType)
+      : "";
+  const fallbackExtension = video ? (mimeType ? "" : ".mov") : ".jpg";
+  return asset.fileName ?? `${video ? "video" : "photo"}-${id}${extension || fallbackExtension}`;
 }
 
 function compressedImageName(name: string, format: ImageManipulatorModule.SaveFormat): string {
@@ -141,7 +150,7 @@ export async function pickFromLibrary(
   skipped: PickSkip[];
 }> {
   const result = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: ["images"],
+    mediaTypes: ["images", "videos"],
     allowsMultipleSelection: true,
     quality: 1,
   });
@@ -149,8 +158,23 @@ export async function pickFromLibrary(
   const attachments: PickedAttachment[] = [];
   const skipped: PickSkip[] = [];
   const prepareAsset = async (asset: ImagePicker.ImagePickerAsset) => {
-    const originalName = photoName(asset, asset.assetId ?? Date.now());
+    const originalName = libraryAssetName(asset, asset.assetId ?? Date.now());
     try {
+      if (isVideoAsset(asset)) {
+        const mimeType = inferAttachmentMimeType(originalName, asset.mimeType ?? undefined);
+        const { contentBase64, size } = mimeType
+          ? await readUriAsBase64(asset.uri, maxBytes)
+          : { contentBase64: "", size: asset.fileSize ?? 0 };
+        return {
+          ok: true as const,
+          candidate: {
+            name: originalName,
+            mimeType,
+            size,
+            contentBase64,
+          },
+        };
+      }
       const prepared = await prepareImage(
         asset.uri,
         originalName,
@@ -181,7 +205,7 @@ export async function pickFromLibrary(
     if (room === 0) {
       // Once full, report the rest without decoding or reading them.
       for (const asset of result.assets.slice(offset)) {
-        const originalName = photoName(asset, asset.assetId ?? Date.now());
+        const originalName = libraryAssetName(asset, asset.assetId ?? Date.now());
         const filtered = filterPickedAttachments(
           existingCount + attachments.length,
           [
@@ -238,7 +262,7 @@ export async function takePhoto(
   if (result.canceled) return { attachments: [], skipped: [] };
   const asset = result.assets[0];
   if (!asset) return { attachments: [], skipped: [] };
-  const originalName = photoName(asset, Date.now());
+  const originalName = libraryAssetName(asset, Date.now());
   const prepared = await prepareImage(
     asset.uri,
     originalName,

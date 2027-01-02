@@ -8,6 +8,7 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "../database/transaction-retry.js";
+import { Prisma } from "../generated/prisma/client.js";
 import { conversationRunsWhere } from "../runs/cancel-runs.js";
 import { SCRIPT_RETENTION_MS } from "../threads/code-mode.js";
 import { parseRetentionDays } from "./retention-days.js";
@@ -15,6 +16,17 @@ import { parseRetentionDays } from "./retention-days.js";
 const THREAD_PAGE_SIZE = 200;
 /** Rows one transaction deletes, so a very old chat is cleared over several short ones. */
 const CHUNK_SIZE = 500;
+/** Keep ephemeral run/terminal events and settled external effects for 14 days by default. */
+const DEFAULT_RUN_ACTIVITY_RETENTION_DAYS = 14;
+const ACTIVITY_PRUNE_BATCH = 5_000;
+const SETTLED_EFFECT_STATUSES = [
+  "completed",
+  "failed",
+  "cancelled",
+  "denied",
+  "expired",
+  "runtime_checkpoint",
+] as const;
 
 /**
  * Days to keep chat messages, or null to keep them forever (the default). A value that is set but
@@ -183,6 +195,45 @@ export async function pruneChatHistory(
   }
 }
 
+/**
+ * Deletes a bounded batch of ephemeral run/terminal events and settled external effects older than
+ * `retentionDays` from finished runs. Chat messages and message events are untouched.
+ */
+export async function pruneRunActivityHistory(
+  prisma: Pick<PrismaClient, "$executeRaw">,
+  retentionDays = DEFAULT_RUN_ACTIVITY_RETENTION_DAYS,
+  now = new Date(),
+): Promise<number> {
+  const cutoff = new Date(now.getTime() - retentionDays * DAY_MS);
+  const activeStatuses = Prisma.join([...ACTIVE_RUN_STATUSES]);
+  const settledStatuses = Prisma.join([...SETTLED_EFFECT_STATUSES]);
+  const removedEvents = await prisma.$executeRaw`
+    DELETE FROM events
+    WHERE id IN (
+      SELECT id FROM events
+      WHERE type NOT IN ('thread.message.created', 'thread.message.updated')
+        AND "createdAt" < ${cutoff}::timestamp(3)
+        AND ("runId" IS NULL OR "runId" NOT IN (
+          SELECT id FROM runs WHERE status IN (${activeStatuses})
+        ))
+      ORDER BY "createdAt" ASC
+      LIMIT ${ACTIVITY_PRUNE_BATCH}
+    )`;
+  const removedEffects = await prisma.$executeRaw`
+    DELETE FROM external_effects
+    WHERE id IN (
+      SELECT id FROM external_effects
+      WHERE status IN (${settledStatuses})
+        AND "createdAt" < ${cutoff}::timestamp(3)
+        AND "runId" NOT IN (
+          SELECT id FROM runs WHERE status IN (${activeStatuses})
+        )
+      ORDER BY "createdAt" ASC
+      LIMIT ${ACTIVITY_PRUNE_BATCH}
+    )`;
+  return Number(removedEvents) + Number(removedEffects);
+}
+
 /** Prunes about once an hour from the reconciler's frequent tick. */
 export function createChatHistoryPruner(
   prisma: PrismaClient,
@@ -205,8 +256,14 @@ export function createChatHistoryPruner(
           },
           data: { codeModeActivity: null },
         });
+        const activityDays = Math.min(
+          DEFAULT_RUN_ACTIVITY_RETENTION_DAYS,
+          retentionDays ?? DEFAULT_RUN_ACTIVITY_RETENTION_DAYS,
+        );
+        const activityRemoved = await pruneRunActivityHistory(prisma, activityDays, at);
         return (
           expired.count +
+          activityRemoved +
           (retentionDays === null
             ? 0
             : await pruneChatHistory(prisma, retentionDays, at, options.onChange))

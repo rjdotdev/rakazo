@@ -243,7 +243,9 @@ export async function listSpaceRuns(
     trigger: row.trigger as RunActivityRow["trigger"],
     browserEgressRoute:
       row.userId === actor.userId &&
-      (row.browserEgressRoute === "desktop" || row.browserEgressRoute === "cloud")
+      (row.browserEgressRoute === "desktop" ||
+        row.browserEgressRoute === "proxy" ||
+        row.browserEgressRoute === "cloud")
         ? row.browserEgressRoute
         : undefined,
     notificationsEnabled: activityAlertsEnabled(row, actor.userId),

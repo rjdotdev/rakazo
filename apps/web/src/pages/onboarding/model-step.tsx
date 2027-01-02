@@ -194,13 +194,14 @@ export function ModelStep({
               </Select>
             </div>
           ) : (
-            <button
+            <Button
               type="button"
+              variant="secondary"
               onClick={() => setShowMoreProviders(true)}
-              className="mt-4 text-body font-medium text-muted-foreground transition-colors hover:text-foreground"
+              className="mt-4"
             >
               <Trans>More providers</Trans>
-            </button>
+            </Button>
           )
         ) : null}
       </div>
@@ -360,7 +361,7 @@ function ProviderChoices({
           onClick={() => onChoose(option.value)}
           className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-3 text-left text-body font-medium transition-colors ${
             value === option.value
-              ? "border-foreground bg-foreground text-background"
+              ? "border-foreground bg-muted/40 text-foreground ring-1 ring-foreground"
               : "border-border bg-transparent text-foreground hover:bg-muted/60"
           }`}
         >

@@ -108,10 +108,10 @@ describe("connectableModelProviders", () => {
       "Anthropic API",
       "OpenRouter",
       "Google",
+      "OpenAI-compatible",
       "Amazon Bedrock",
       "Azure OpenAI",
       "Ollama Cloud",
-      "OpenAI-compatible",
     ]);
     expect(providers.slice(0, 4).map((provider) => provider.connectAuth)).toEqual([
       undefined,

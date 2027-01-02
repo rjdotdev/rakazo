@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 import type { Api, Context, Message, Model } from "@earendil-works/pi-ai";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { restoreTurnCheckpoint, serializeTurnCheckpoint } from "../../runs/turn/turn-checkpoint.js";
+import {
+  restoreTurnCheckpoint,
+  serializeTurnCheckpoint,
+  withoutSavedToolEvidence,
+} from "../../runs/turn/turn-checkpoint.js";
 import {
   ContextCacheTracker,
   estimateContextTokens,
@@ -872,6 +876,48 @@ describe("append-only run transcript boundaries", () => {
     });
     expect(imageCount(next)).toBe(2);
     expect(extendsPrevious(sent, next)).toBe(false);
+  });
+
+  it("reuses the clean prefix before a checkpoint-sanitized tool result on resume", () => {
+    const run = driver(request({ contextStrategy: "retrieval" }, 0));
+    // One early large shell result (which a fresh rebuild would shorten) followed by substantial
+    // normal tool output that stays unshortened, so keeping the warm prefix beats rewriting.
+    run.act(run.send(), "early-1", "early-output\n".repeat(800), "shell");
+    for (const id of ["mid-1", "mid-2", "mid-3", "mid-4"]) {
+      run.act(run.send(), id, `mid-output-${id} `.repeat(200), "shell");
+    }
+    // Later read_tool_result whose body withoutSavedToolEvidence replaces on checkpoint save.
+    run.act(run.send(), "read-1", "recovered full text", "read_tool_result");
+    const sent = run.send();
+    const proof = run.policy.checkpointProof(withoutSavedToolEvidence)!;
+    expect(proof.cleanPrefix?.count).toBeGreaterThan(0);
+    expect(proof.cleanPrefix?.count).toBeLessThan(proof.count);
+    run.act(sent, "resume", "fresh step output", "shell");
+    const turnCheckpoint = serializeTurnCheckpoint({
+      version: 1,
+      provider: model.provider,
+      model: model.id,
+      systemPrompt: run.state.systemPrompt,
+      pendingToolCallId: "resume",
+      messages: [...sent.messages, ...run.messages.slice(-2)],
+      cacheProof: proof,
+    });
+    const restored = restoreTurnCheckpoint(turnCheckpoint, model);
+    const policy = createRuntimeContextPolicy(
+      request({ contextStrategy: "retrieval", turnCheckpoint }, 0),
+      undefined,
+      { checkpointProof: restored.cacheProof },
+    );
+    const next = policy.prepareContext({ ...run.state, messages: restored.messages }, model);
+    expect(policy.getDecision()?.turnReuse).toMatchObject({
+      reason: "partial",
+      resumed: true,
+    });
+    // Every message before the sanitized read_tool_result stays byte-for-byte identical.
+    const cleanCount = proof.cleanPrefix!.count;
+    expect(next.messages.slice(0, cleanCount)).toEqual(sent.messages.slice(0, cleanCount));
+    // Thinking before cleanCount stays intact; thinking from cleanCount onward is stripped.
+    expect(staleThinking(next)).toEqual([]);
   });
 
   it("retains a historyPrefix cache when the uncached suffix shortens an intervening tool result", () => {

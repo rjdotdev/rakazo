@@ -1,5 +1,6 @@
 import { displayIdentityResult, identitySource } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { Directory, File, Paths } from "expo-file-system";
 import { currentApiBase, selectedSpaceId } from "../api/api";
 import type { MobileBot, MobileGroup, MobileSpace } from "../api/mobile-types";
@@ -17,8 +18,11 @@ import {
 } from "../preferences/all-accounts";
 import type { ActiveInboxSnapshot, ParkedInboxSnapshot } from "./inbox-cache";
 import { inboxCache } from "./inbox-cache";
-import { loadSavedInbox } from "./saved-chats";
+import { loadSavedInbox, savedChatsScope } from "./saved-chats";
 import { preloadCollapsedSections } from "./sections/use-collapsed-sections";
+import { getSettledStartupSession, setSettledStartupSession } from "./startup-session";
+
+export { getSettledStartupSession };
 
 const ROOT = "inbox-cache-v1";
 const KIND_ACCOUNT_INBOX = "inbox-account";
@@ -38,22 +42,6 @@ type StoredAccountInbox = {
   active?: ActiveInboxSnapshot;
   parked?: ParkedInboxSnapshot;
 };
-
-type StartupSessionState = {
-  generation: number;
-  hasSession: boolean;
-  returningUser: boolean;
-  userId?: string;
-};
-
-let startupSession: StartupSessionState | null = null;
-
-/** Synchronous session status for the current generation when startup already settled it. */
-export function getSettledStartupSession(): StartupSessionState | null {
-  return startupSession && startupSession.generation === currentSessionGeneration()
-    ? startupSession
-    : null;
-}
 
 function accountFile(apiBase: string, userId: string): File {
   const dir = new Directory(Paths.cache, ROOT, encodeURIComponent(apiBase));
@@ -348,7 +336,7 @@ export function forgetCachedServerInboxes(apiBase: string): void {
 
 /** Forgets every account's cached inbox in memory and on disk (full sign-out). */
 export function clearAllCachedAccountInboxes(): void {
-  startupSession = null;
+  setSettledStartupSession(null);
   onDiskFingerprint.clear();
   inboxCache.clearAll();
   localCacheDb.clearKinds([KIND_ACCOUNT_INBOX]);
@@ -430,22 +418,26 @@ export async function preloadStartupInbox(): Promise<void> {
       }
     }
 
+    const startupTasks: Promise<unknown>[] = [
+      bestEffort("prime saved chats scope", savedChatsScope()),
+    ];
     if (allAccounts.get()) {
       const currentAccount =
         currentSessionAccount(apiBase) ??
         (activeUserId ? { userId: activeUserId, email: "" } : undefined);
       const others = otherAccounts(apiBase, currentAccount, parkedAccounts());
-      await Promise.all(others.map((other) => hydrateParkedAccountInbox(other)));
+      startupTasks.push(...others.map((other) => hydrateParkedAccountInbox(other)));
     }
+    await Promise.all(startupTasks);
   }
 
   if (generation === currentSessionGeneration()) {
-    startupSession = {
+    setSettledStartupSession({
       generation,
       hasSession: Boolean(token),
       returningUser,
       userId: activeUserId,
-    };
+    });
   }
 }
 

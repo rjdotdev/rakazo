@@ -349,8 +349,10 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         expect((await listChatTranscripts(prisma, theirs)).meetings).toEqual([]);
         expect(await readChatMeeting(prisma, theirs, own.id, 0)).toBeNull();
 
-        // Subscribed routines wake on meeting.transcript.ready for shared transcripts only.
+        // Subscribed routines wake on meeting.transcript.ready for shared transcripts only,
+        // on their own model.
         await setBot({ conversationMode: "shared" });
+        const ownModel = { modelProvider: "example", modelId: "example-model" };
         await prisma.routine.create({
           data: {
             spaceId,
@@ -361,6 +363,7 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
             crons: [],
             subscriptions: [{ kind: "event", topic: "meeting.transcript.ready" }],
             active: true,
+            ...ownModel,
           },
         });
         const sharedEvent = await attend(true);
@@ -371,6 +374,7 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         expect(eventRuns).toHaveLength(1);
         expect(eventRuns[0]!.prompt).toContain("meeting.transcript.ready");
         expect(eventRuns[0]!.prompt).toContain(sharedEvent.id);
+        expect(eventRuns[0]).toMatchObject({ ...ownModel, modelPinned: true });
         await attend(false);
         expect(await prisma.run.count({ where: { botId, trigger: "webhook" } })).toBe(1);
       });

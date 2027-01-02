@@ -60,6 +60,7 @@ test("adds a custom compatible server separately from hosted presets", async ({
   await page.getByRole("button", { name: "Add provider", exact: true }).click();
 
   const list = page.getByRole("listbox");
+  await list.getByRole("option", { name: "More providers", exact: true }).click();
   const generic = list.getByRole("option", { name: "OpenAI-compatible", exact: true });
   const concentrate = list.getByRole("option", { name: "Concentrate AI", exact: true });
   await expect(generic).toHaveCount(1);

@@ -210,13 +210,7 @@ export async function emitSpaceEvent(
                 status: "queued",
                 trigger: "webhook",
                 sourceMessageId: inbound.id,
-                ...(pin.modelProvider && pin.modelId
-                  ? {
-                      modelProvider: pin.modelProvider,
-                      modelId: pin.modelId,
-                      thinkingLevel: pin.thinkingLevel ?? null,
-                    }
-                  : {}),
+                ...pin,
               },
               select: { id: true },
             });

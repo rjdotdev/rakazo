@@ -3403,10 +3403,6 @@ msgid "Browse MCP servers"
 msgstr "MCP sunucularına göz at"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
-msgid "Browse through this computer"
-msgstr "Bu bilgisayar üzerinden gez"
-
-#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Browser routing"
 msgstr "Tarayıcı yönlendirmesi"
 
@@ -3418,6 +3414,11 @@ msgstr "Bulut üzerinden geziniyor"
 #: packages/i18n/src/activity-preview.ts
 msgid "FrKJfi"
 msgstr "Eşleştirilmiş bilgisayar üzerinden geziniyor"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/activity-preview.ts
+msgid "Browsing through proxy"
+msgstr "Proxy üzerinden geziniyor"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -8891,6 +8892,10 @@ msgstr "Rakazo'yu beğendin mi?"
 msgid "Enter a password"
 msgstr "Bir parola girin"
 
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Enter a public http:// or https:// proxy address."
+msgstr "Herkese açık bir http:// veya https:// proxy adresi girin."
+
 #: apps/mobile/lib/api/endpoint.ts
 msgid "Enter a server URL"
 msgstr "Bir sunucu URL'si gir"
@@ -13615,6 +13620,7 @@ msgstr "Tarayıcınızın yazdırma penceresini açar. Hedef olarak PDF olarak k
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Optional"
 msgstr "İsteğe bağlı"
@@ -13980,6 +13986,7 @@ msgstr "Geçiş anahtarları"
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Password"
 msgstr "Parola"
 
@@ -14644,6 +14651,14 @@ msgstr "Sağlayıcı mesajı"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Providers"
 msgstr "Sağlayıcılar"
+
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Proxy"
+msgstr "Proxy"
+
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Proxy URL"
+msgstr "Proxy URL'si"
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
@@ -20196,6 +20211,7 @@ msgstr "Kullanıcı eşi"
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Username"
 msgstr "Kullanıcı adı"

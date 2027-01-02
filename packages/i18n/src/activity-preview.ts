@@ -15,6 +15,7 @@ const messages = {
   request: /* i18n */ { id: "SFTQZK", message: "{name} asked" },
   requestWithText: /* i18n */ { id: "hQPzc7", message: "{name} asked: {text}" },
   desktopRoute: /* i18n */ { id: "FrKJfi", message: "Browsing through paired computer" },
+  proxyRoute: /* i18n */ { id: "Browsing through proxy", message: "Browsing through proxy" },
   cloudRoute: /* i18n */ { id: "x0qTMJ", message: "Browsing through cloud" },
 };
 
@@ -27,7 +28,9 @@ const englishPreview: TranslatePreview = ({ message }, values) =>
 
 export function activityBrowserRouteMessage(route: RunActivityRow["browserEgressRoute"]) {
   if (!route) return undefined;
-  return route === "desktop" ? messages.desktopRoute : messages.cloudRoute;
+  if (route === "desktop") return messages.desktopRoute;
+  if (route === "proxy") return messages.proxyRoute;
+  return messages.cloudRoute;
 }
 
 /** The same preview feeds the run row and its text filter on every client. */

@@ -1,4 +1,4 @@
-import { BrowserEgressApproval, Id } from "@rakazo/contracts";
+import { BrowserEgressApproval, BrowserEgressHosts, Id } from "@rakazo/contracts";
 import { deriveKey, signedToken } from "@rakazo/core/node/signed-token";
 import { z } from "zod";
 
@@ -11,6 +11,17 @@ const browserTicket = BrowserEgressApproval.extend({
   fence: z.number().int().nonnegative(),
 });
 
+const proxyTicket = z.object({
+  kind: z.literal("proxy"),
+  userId: Id,
+  spaceId: Id,
+  botId: Id,
+  runId: Id,
+  hosts: BrowserEgressHosts,
+  revision: z.uuid(),
+  fence: z.number().int().nonnegative(),
+});
+
 const desktopTicket = z.object({
   kind: z.literal("desktop"),
   id: z.uuid(),
@@ -18,7 +29,7 @@ const desktopTicket = z.object({
   expiresAt: z.number().int(),
 });
 
-const ticketSchema = z.discriminatedUnion("kind", [browserTicket, desktopTicket]);
+const ticketSchema = z.discriminatedUnion("kind", [browserTicket, proxyTicket, desktopTicket]);
 export type BrowserEgressTicket = z.infer<typeof ticketSchema>;
 
 export const BROWSER_EGRESS_INTERNAL_PATH = "/internal/user-devices/browser-egress";

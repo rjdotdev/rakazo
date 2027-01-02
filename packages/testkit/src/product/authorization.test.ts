@@ -501,6 +501,10 @@ describeAuthorization("API authorization and resource isolation", () => {
       ["meetings/ask", { id: "missing-meeting", question: "What was decided?" }],
       ["bots/get", { botId: "missing-bot" }],
       ["bots/browserEgress", { botId: "missing-bot" }],
+      [
+        "bots/setBrowserEgressProxy",
+        { botId: "missing-bot", url: "http://proxy.example.net:8080", hosts: [] },
+      ],
       ["bots/clearBrowserEgress", { botId: "missing-bot" }],
       ["browserSync/status"],
       ["browserSync/connect", {}],
@@ -1210,6 +1214,10 @@ describeAuthorization("API authorization and resource isolation", () => {
     const botIdCalls: Array<[string, unknown]> = [
       ["bots/get", { botId: ownerBot.id }],
       ["bots/browserEgress", { botId: ownerBot.id }],
+      [
+        "bots/setBrowserEgressProxy",
+        { botId: ownerBot.id, url: "http://proxy.example.net:8080", hosts: [] },
+      ],
       ["bots/clearBrowserEgress", { botId: ownerBot.id }],
       ["bots/duplicate", { botId: ownerBot.id }],
       ["bots/update", { botId: ownerBot.id, name: "Stolen Bot" }],

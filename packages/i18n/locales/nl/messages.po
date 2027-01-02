@@ -3403,10 +3403,6 @@ msgid "Browse MCP servers"
 msgstr "MCP-servers doorzoeken"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
-msgid "Browse through this computer"
-msgstr "Browsen via deze computer"
-
-#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Browser routing"
 msgstr "Browserroutering"
 
@@ -3418,6 +3414,11 @@ msgstr "Browsen via de cloud"
 #: packages/i18n/src/activity-preview.ts
 msgid "FrKJfi"
 msgstr "Browsen via gekoppelde computer"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/activity-preview.ts
+msgid "Browsing through proxy"
+msgstr "Browsen via proxy"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -8891,6 +8892,10 @@ msgstr "Bevalt Rakazo?"
 msgid "Enter a password"
 msgstr "Voer een wachtwoord in"
 
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Enter a public http:// or https:// proxy address."
+msgstr "Voer een openbaar http://- of https://-proxyadres in."
+
 #: apps/mobile/lib/api/endpoint.ts
 msgid "Enter a server URL"
 msgstr "Voer een server-URL in"
@@ -13615,6 +13620,7 @@ msgstr "Opent het afdrukvenster van je browser. Kies Opslaan als PDF als bestemm
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Optional"
 msgstr "Optioneel"
@@ -13980,6 +13986,7 @@ msgstr "Passkeys"
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Password"
 msgstr "Wachtwoord"
 
@@ -14644,6 +14651,14 @@ msgstr "Bericht van aanbieder"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Providers"
 msgstr "Aanbieders"
+
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Proxy"
+msgstr "Proxy"
+
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Proxy URL"
+msgstr "Proxy-URL"
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
@@ -20196,6 +20211,7 @@ msgstr "Gebruikers-peer"
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Username"
 msgstr "Gebruikersnaam"

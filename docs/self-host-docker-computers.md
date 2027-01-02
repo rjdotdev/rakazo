@@ -267,10 +267,15 @@ with that.
 
 ## Browser proxy
 
-Some public sites refuse connections from datacenter addresses. With
-`SANDBOX_COMPUTER_BROWSER_PROXY_PAC_URL` the bot browser sends selected sites through an HTTP
-proxy you run, and every other site connects directly as before (Docker sandboxes only). The
-value is a [proxy auto-config](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Proxy_servers_and_tunneling/Proxy_Auto-Configuration_PAC_file)
+Some public sites refuse connections from datacenter addresses. On any HTTPS deployment, a bot
+owner can configure an authenticated HTTP or HTTPS proxy per private dedicated bot under **Browser
+routing** in bot settings (with an optional host allowlist); traffic tunnels through the Rakazo
+server so proxy credentials never enter the sandbox, and it works across all Linux sandbox
+providers.
+
+For a deployment-wide unauthenticated proxy on Docker sandboxes, `SANDBOX_COMPUTER_BROWSER_PROXY_PAC_URL`
+sends selected sites through an HTTP proxy you run, and every other site connects directly as
+before. The value is a [proxy auto-config](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Proxy_servers_and_tunneling/Proxy_Auto-Configuration_PAC_file)
 (PAC) script: an absolute `http://` or `https://` URL the browser downloads it from, or the whole
 script as a base64 `data:` URL of at most 64 KiB, for example:
 

@@ -118,6 +118,7 @@ describe("activityPreview", () => {
       "Browsing through cloud",
     );
     expect(activityBrowserRouteLabel("desktop")).toBe("Browsing through paired computer");
+    expect(activityBrowserRouteLabel("proxy")).toBe("Browsing through proxy");
     expect(activityBrowserRouteLabel("cloud")).toBe("Browsing through cloud");
     expect(activityBrowserRouteLabel(undefined)).toBeUndefined();
   });

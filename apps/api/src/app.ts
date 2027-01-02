@@ -423,14 +423,14 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     meetingCalendar,
     appTriggers,
   };
-  const { userDeviceSecret, userDeviceHub, userDevices, deviceUpgrade } = await appUserDevices(
-    prisma,
-    env,
-    events,
-    shutdown.signal,
-  );
-  const browserEgressEnabled =
-    Boolean(userDevices) && URL.parse(env.webOrigin)?.protocol === "https:";
+  const {
+    userDeviceSecret,
+    userDeviceHub,
+    userDevices,
+    deviceUpgrade,
+    browserEgressEnabled,
+    desktopBrowserEgressEnabled,
+  } = await appUserDevices(prisma, env, events, secrets, shutdown.signal);
   const deviceSessions = {
     prisma,
     devices: userDevices ?? new UserDevices({ prisma, forwardSecret: userDeviceSecret }),
@@ -671,6 +671,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     // The server's own screen is independent of a routine's paired-computer approval.
     userDevices: userDevicesOverride ?? userDevices,
     browserEgressEnabled,
+    desktopBrowserEgressEnabled,
     mediaGeneration,
     pageRevisions,
     meetings,
@@ -833,7 +834,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       hub: userDeviceHub,
       devices: userDevices,
       forwardSecret: userDeviceSecret,
-      browserEgressEnabled,
+      browserEgressEnabled: desktopBrowserEgressEnabled,
       publishSpaceChange: events.publishSpaceChange,
       pairingSecret: deriveKey(env.encryptionKey, "rakazo:user-device-pair:v1").toString("hex"),
       session: async (request) => {

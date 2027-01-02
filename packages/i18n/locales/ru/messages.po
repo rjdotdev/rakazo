@@ -3403,10 +3403,6 @@ msgid "Browse MCP servers"
 msgstr "Просмотреть MCP-серверы"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
-msgid "Browse through this computer"
-msgstr "Открывать сайты через этот компьютер"
-
-#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Browser routing"
 msgstr "Маршрутизация браузера"
 
@@ -3418,6 +3414,11 @@ msgstr "Просмотр через облако"
 #: packages/i18n/src/activity-preview.ts
 msgid "FrKJfi"
 msgstr "Просмотр через привязанный компьютер"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/activity-preview.ts
+msgid "Browsing through proxy"
+msgstr "Просмотр через прокси"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -8891,6 +8892,10 @@ msgstr "Нравится Rakazo?"
 msgid "Enter a password"
 msgstr "Введите пароль"
 
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Enter a public http:// or https:// proxy address."
+msgstr "Введите общедоступный адрес прокси с http:// или https://."
+
 #: apps/mobile/lib/api/endpoint.ts
 msgid "Enter a server URL"
 msgstr "Введите URL-адрес сервера"
@@ -13615,6 +13620,7 @@ msgstr "Открывает окно печати браузера. Выбери�
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Optional"
 msgstr "Необязательно"
@@ -13980,6 +13986,7 @@ msgstr "Ключи доступа"
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Password"
 msgstr "Пароль"
 
@@ -14644,6 +14651,14 @@ msgstr "Сообщение провайдера"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Providers"
 msgstr "Поставщики"
+
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Proxy"
+msgstr "Прокси"
+
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Proxy URL"
+msgstr "URL прокси"
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
@@ -20196,6 +20211,7 @@ msgstr "Peer пользователя"
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Username"
 msgstr "Имя пользователя"

@@ -3403,10 +3403,6 @@ msgid "Browse MCP servers"
 msgstr "MCP 서버 둘러보기"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
-msgid "Browse through this computer"
-msgstr "이 컴퓨터를 통해 탐색"
-
-#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Browser routing"
 msgstr "브라우저 경로"
 
@@ -3418,6 +3414,11 @@ msgstr "클라우드를 통해 탐색 중"
 #: packages/i18n/src/activity-preview.ts
 msgid "FrKJfi"
 msgstr "페어링된 컴퓨터를 통해 탐색 중"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/activity-preview.ts
+msgid "Browsing through proxy"
+msgstr "프록시를 통해 탐색 중"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -8891,6 +8892,10 @@ msgstr "Rakazo가 마음에 드시나요?"
 msgid "Enter a password"
 msgstr "비밀번호를 입력하세요"
 
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Enter a public http:// or https:// proxy address."
+msgstr "공개 http:// 또는 https:// 프록시 주소를 입력하세요."
+
 #: apps/mobile/lib/api/endpoint.ts
 msgid "Enter a server URL"
 msgstr "서버 URL을 입력하세요"
@@ -13615,6 +13620,7 @@ msgstr "브라우저의 인쇄 대화상자를 엽니다. 대상으로 PDF로 �
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Optional"
 msgstr "선택 사항"
@@ -13980,6 +13986,7 @@ msgstr "패스키"
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Password"
 msgstr "비밀번호"
 
@@ -14644,6 +14651,14 @@ msgstr "제공업체 메시지"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Providers"
 msgstr "서비스"
+
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Proxy"
+msgstr "프록시"
+
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Proxy URL"
+msgstr "프록시 URL"
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
@@ -20196,6 +20211,7 @@ msgstr "사용자 피어"
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Username"
 msgstr "사용자 이름"

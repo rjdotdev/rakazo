@@ -14,7 +14,7 @@ export function decodeArtifactBase64(contentBase64: string) {
   return bytes;
 }
 
-/** Sends the file's bytes as a stream (single request <= 50 MiB, chunked above that). */
+/** Sends the file's bytes as a stream, a larger file in parts. */
 export function uploadArtifactFile(
   target: ArtifactTarget,
   file: Blob,

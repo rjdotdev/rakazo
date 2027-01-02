@@ -392,7 +392,8 @@ export function AgentSkills({
   const draft = useSavedDraft(creating ? NEW_SKILL_TEMPLATE : (open?.content ?? ""));
   const [busy, setBusy] = useState(false);
   const [actionError, setError] = useState<string | null>(null);
-  const conflict = draft.conflict && !busy;
+  // Text left over from a closed editor has nothing to settle, and must not hide an error.
+  const conflict = (creating || open !== null) && draft.conflict && !busy;
   const error =
     (conflict ? null : actionError) ??
     (skillQuery.isError ? t`Could not load skill` : listQuery.isError ? t`Could not load` : null);

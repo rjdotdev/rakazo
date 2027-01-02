@@ -434,8 +434,9 @@ Cross-company distribution has not been verified for this configuration.
    `https://your-domain.example/api/v1/messaging/webhook/teams`. It must be publicly reachable over
    HTTPS. Microsoft JWT verification remains enabled.
 4. In Developer Portal for Teams, create a Teams app with the existing bot's app ID and the
-   `personal` scope. Include the app's icons, website, privacy policy, and terms, then validate
-   and download the app package.
+   `personal` scope. Under **What can your bot do?**, turn on **Upload and download files**
+   (`supportsFiles` in the manifest), or people cannot send the bot documents. Include the app's
+   icons, website, privacy policy, and terms, then validate and download the app package.
 5. Have a Microsoft 365 administrator upload the package to the organization's Teams app catalog
    and allow the app for its intended users. Install that catalog app in Teams and open its
    personal chat.

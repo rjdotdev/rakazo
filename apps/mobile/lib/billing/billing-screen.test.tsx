@@ -1,4 +1,5 @@
 // @vitest-environment ctrl-dom
+import { DatabaseSync } from "node:sqlite";
 import { googlePlaySubscriptionsUrl } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { notifyManager } from "@tanstack/react-query";
@@ -9,9 +10,12 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import BillingScreen from "../../app/(settings)/billing";
 import { defaultApiBase } from "../api/endpoint";
+import type { LocalDbConnection, LocalDbParam } from "../cache/local-db";
+import { localCacheDb } from "../cache/local-db";
+import { setSettledStartupSession } from "../inbox/startup-session";
 import { formRead, queryClient, rpcQuery } from "../query/query";
 import { openFromSettingsSheet } from "../settings/settings-sheet";
-import { AccessGate, AppAccess, useAppAccess } from "./access-gate";
+import { AccessGate, AppAccess, clearCachedAccessAllowed, useAppAccess } from "./access-gate";
 
 const mocks = vi.hoisted(() => ({
   apiBase: "https://app.example.test",
@@ -574,3 +578,106 @@ it.each([true, false])(
     expect(mocks.rpc).not.toHaveBeenCalled();
   },
 );
+
+function memorySqliteConnection(): LocalDbConnection {
+  const raw = new DatabaseSync(":memory:");
+  return {
+    execSync: (source) => raw.exec(source),
+    runSync: (source, ...params: LocalDbParam[]) => raw.prepare(source).run(...params),
+    getFirstSync: <T,>(source: string, ...params: LocalDbParam[]) =>
+      (raw.prepare(source).get(...params) as T | undefined) ?? null,
+    getAllSync: <T,>(source: string, ...params: LocalDbParam[]) =>
+      raw.prepare(source).all(...params) as T[],
+    withTransactionSync: (task) => {
+      raw.exec("BEGIN");
+      try {
+        task();
+        raw.exec("COMMIT");
+      } catch (error) {
+        raw.exec("ROLLBACK");
+        throw error;
+      }
+    },
+  };
+}
+
+it("paints immediately from SQLite on cold launch and still honors revocation, space isolation, and sign-out", async () => {
+  localCacheDb.setConnectionForTests(memorySqliteConnection());
+  try {
+    setSettledStartupSession({
+      generation: 1,
+      hasSession: true,
+      returningUser: true,
+      userId: "user-1",
+    });
+
+    // Warm launch: live access check confirms allowed and caches it in SQLite.
+    mocks.rpc.mockImplementation(async (method: string) =>
+      method === "me" ? { userId: "user-1", billingEnabled: true } : status,
+    );
+    await act(async () => root.render(<ProtectedRoute />));
+    expect(container.textContent).toBe("chat");
+    localCacheDb.flushPendingWrites();
+
+    // Simulate cold launch: fresh QueryClient, network RPCs still pending.
+    await act(async () => root.unmount());
+    queryClient.clear();
+    root = createRoot(container);
+    const pendingMe = deferred<{ userId: string; billingEnabled: boolean }>();
+    const pendingBilling = deferred<Omit<typeof status, "funding"> & { funding: string | null }>();
+    mocks.rpc.mockImplementation((method: string) =>
+      method === "me" ? pendingMe.promise : pendingBilling.promise,
+    );
+    await act(async () => root.render(<ProtectedRoute />));
+    expect(container.textContent).toBe("chat");
+
+    // Switching to an uncached space must not reuse space-1's cached approval.
+    mocks.selectedSpace = "space-2";
+    await act(async () => root.render(<ProtectedRoute />));
+    expect(container.textContent).toBe("");
+
+    // Back to space-1: still allowed optimistically, then background billing revokes access.
+    mocks.selectedSpace = "space-1";
+    await act(async () => root.render(<ProtectedRoute />));
+    expect(container.textContent).toBe("chat");
+    await act(async () => pendingMe.resolve({ userId: "user-1", billingEnabled: true }));
+    await act(async () => pendingBilling.resolve({ ...status, access: false, funding: null }));
+    expect(mocks.push).toHaveBeenCalledWith("/paywall");
+    expect(container.textContent).toBe("");
+
+    // Next cold launch after revocation must NOT open optimistically.
+    await act(async () => root.unmount());
+    queryClient.clear();
+    root = createRoot(container);
+    mocks.rpc.mockReturnValue(deferred().promise);
+    await act(async () => root.render(<ProtectedRoute />));
+    expect(container.textContent).toBe("");
+
+    // Re-verify, then verify offline cold launch keeps cached chat visible and sign-out clears it.
+    mocks.rpc.mockResolvedValue({ userId: "user-1", billingEnabled: false });
+    await act(async () => root.unmount());
+    queryClient.clear();
+    root = createRoot(container);
+    await act(async () => root.render(<ProtectedRoute />));
+    expect(container.textContent).toBe("chat");
+    localCacheDb.flushPendingWrites();
+
+    await act(async () => root.unmount());
+    queryClient.clear();
+    root = createRoot(container);
+    mocks.rpc.mockRejectedValue(new TypeError("Network request failed"));
+    await act(async () => root.render(<ProtectedRoute />));
+    expect(container.textContent).toBe("chat");
+
+    clearCachedAccessAllowed();
+    await act(async () => root.unmount());
+    queryClient.clear();
+    root = createRoot(container);
+    mocks.rpc.mockReturnValue(deferred().promise);
+    await act(async () => root.render(<ProtectedRoute />));
+    expect(container.textContent).toBe("");
+  } finally {
+    setSettledStartupSession(null);
+    localCacheDb.setConnectionForTests(undefined);
+  }
+});

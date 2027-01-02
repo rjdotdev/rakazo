@@ -7,6 +7,7 @@ import {
   cancelResponseBody,
   deadlineSignal,
   isTimeoutError,
+  newestModelsFirst,
   readResponseWithin,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -516,7 +517,11 @@ export async function resolveCodexOAuthDefaultModel(
     throw new ClientError("BAD_REQUEST", CHATGPT_CODEX_UNSUPPORTED_ACCOUNT_ERROR);
   }
   if (requested && available.some((entry) => entry.id === requested)) return requested;
-  return available.find((entry) => entry.recommended)?.id ?? available[0]?.id ?? requested;
+  return (
+    available.find((entry) => entry.recommended)?.id ??
+    newestModelsFirst(available)[0]?.id ??
+    requested
+  );
 }
 
 /**

@@ -19,6 +19,7 @@ import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { UnavailableState } from "../../components/ui/unavailable-state";
 import { currentApiBase, selectedSpaceId, subscribeSpaceSelection } from "../api/api";
 import { displaySavedServer, usesCustomApiBase } from "../api/endpoint";
+import { currentSessionAccount } from "../api/server-sessions";
 import {
   currentReadySessionGeneration,
   currentSessionGeneration,
@@ -28,10 +29,14 @@ import {
 import { loadFailureKind } from "../api/user-error";
 import { explicitSignInRoute } from "../auth/auth-routing";
 import { hasSignedInBefore } from "../auth/returning-user";
+import { localCacheDb } from "../cache/local-db";
+import { getSettledStartupSession } from "../inbox/startup-session";
 import { native, useThemedStyles } from "../native/native";
 import { useAppForeground } from "../platform/app-foreground";
 import { reportMobileError } from "../platform/monitoring";
 import { formRead, queryClient, rpcQuery } from "../query/query";
+import type { BillingCheck, SessionCheck } from "./access-state";
+import { resolveAccessState } from "./access-state";
 import { forgetReferrals, rememberReferral } from "./referral";
 
 // Split the usual eight-second RPC budget across two attempts on a lost connection.
@@ -40,6 +45,61 @@ const accessRetry = {
   retry: (failures: number, error: Error) => failures === 0 && isServerUnreachable(error),
   retryDelay: 250,
 };
+
+const KIND_ACCESS_ALLOWED = "access-allowed";
+const ACCESS_CACHE_BUDGET = { totalBytes: 64 * 1024, maxCount: 64 } as const;
+
+function accessCacheKey(userId: string, spaceId: string | null): string {
+  return JSON.stringify([userId, spaceId ?? ""]);
+}
+
+function hasCachedAccessAllowed(
+  apiBase: string,
+  userId: string | undefined,
+  spaceId: string | null,
+): boolean {
+  if (!userId || !localCacheDb.isAvailable()) return false;
+  return (
+    localCacheDb.get(apiBase, KIND_ACCESS_ALLOWED, accessCacheKey(userId, spaceId))?.payload === "1"
+  );
+}
+
+function rememberAccessAllowed(
+  apiBase: string,
+  userId: string | undefined,
+  spaceId: string | null,
+  generation: number,
+): void {
+  if (!userId || !localCacheDb.isAvailable()) return;
+  localCacheDb.set({
+    scope: apiBase,
+    kind: KIND_ACCESS_ALLOWED,
+    cacheKey: accessCacheKey(userId, spaceId),
+    payload: "1",
+    byteSize: 1,
+    budget: ACCESS_CACHE_BUDGET,
+    guard: () => currentSessionGeneration() === generation,
+  });
+}
+
+function forgetAccessAllowed(
+  apiBase: string,
+  userId: string | undefined,
+  spaceId: string | null,
+): void {
+  if (!userId) return;
+  localCacheDb.remove(apiBase, KIND_ACCESS_ALLOWED, accessCacheKey(userId, spaceId));
+}
+
+/** Clears cached access approvals on sign-out so a signed-out device never paints optimistically. */
+export function clearCachedAccessAllowed(): void {
+  localCacheDb.clearKinds([KIND_ACCESS_ALLOWED]);
+}
+
+/** Clears cached access approvals for a removed server. */
+export function forgetServerAccessAllowed(apiBase: string): void {
+  localCacheDb.removeByScope(apiBase, KIND_ACCESS_ALLOWED);
+}
 
 /** A refetch puts a failed read without data back to pending; keep showing why it failed. */
 function useHeldError(
@@ -55,11 +115,15 @@ function useHeldError(
 }
 
 export function useAppAccess() {
-  useSyncExternalStore(subscribeSessionGeneration, currentSessionGeneration);
+  const generation = useSyncExternalStore(subscribeSessionGeneration, currentSessionGeneration);
   // A session reads as signed out until its token is saved. Asking again once it is ready keeps
   // that answer from sending a signed-in user back to sign-in, which returns them here.
   const ready = useSyncExternalStore(subscribeSessionGeneration, currentReadySessionGeneration);
   const space = useSyncExternalStore(subscribeSpaceSelection, selectedSpaceId);
+  const apiBase = currentApiBase();
+  const cachedUserId = currentSessionAccount(apiBase)?.userId ?? getSettledStartupSession()?.userId;
+  const optimisticAllowed =
+    generation === ready && hasCachedAccessAllowed(apiBase, cachedUserId, space);
   const foreground = useAppForeground();
   const me = rpcQuery("me", undefined, undefined, accessRequest);
   const sessionKey = [...me.queryKey, "access", ready];
@@ -112,16 +176,31 @@ export function useAppAccess() {
     if (session.data === "self-hosted") forgetReferrals();
     if (session.data === "billing" && billing.data) rememberReferral(space, billing.data.referral);
   }, [space, session.data, billing.data]);
-  const rejection = typeof session.data === "object" ? session.data : null;
   const sessionError = useHeldError(session, sessionKey);
   const billingError = useHeldError(billing, billingRead.queryKey);
-  const failed =
-    rejection || (sessionError && (!session.data || !isServerUnreachable(sessionError)))
-      ? "session"
-      : session.data === "billing" && billingError && !billing.data
-        ? "billing"
-        : null;
-  const error = failed === "session" ? (sessionError ?? rejection?.error) : billingError;
+  const sessionCheck: SessionCheck =
+    typeof session.data === "object"
+      ? { status: "rejected", error: session.data.error }
+      : sessionError && (!session.data || !isServerUnreachable(sessionError))
+        ? isServerUnreachable(sessionError)
+          ? { status: "unreachable", error: sessionError }
+          : { status: "failed", error: sessionError }
+        : session.data
+          ? { status: session.data }
+          : { status: "pending" };
+  const billingCheck: BillingCheck =
+    billing.data !== undefined
+      ? {
+          status: billing.data.access || billing.data.funding === undefined ? "allowed" : "blocked",
+        }
+      : billingError
+        ? isServerUnreachable(billingError)
+          ? { status: "unreachable", error: billingError }
+          : { status: "failed", error: billingError }
+        : { status: "pending" };
+  const decision = resolveAccessState(sessionCheck, billingCheck, optimisticAllowed);
+  const failed = decision.state === "error" ? decision.failed : null;
+  const error = decision.state === "error" ? decision.error : null;
   useEffect(() => {
     if (failed)
       reportMobileError(
@@ -129,29 +208,30 @@ export function useAppAccess() {
         "mobile.startup",
       );
   }, [failed, error]);
+  const verifiedUserId =
+    (queryClient.getQueryData(me.queryKey) as { userId?: string } | undefined)?.userId ??
+    cachedUserId;
+  useEffect(() => {
+    if (!verifiedUserId) return;
+    if (decision.cache === "remember") {
+      rememberAccessAllowed(apiBase, verifiedUserId, space, generation);
+    } else if (decision.cache === "forget") {
+      forgetAccessAllowed(apiBase, verifiedUserId, space);
+    }
+  }, [apiBase, decision.cache, generation, space, verifiedUserId]);
   const busy = (failed === "session" ? session : billing).isFetching;
   const retry = failed === "session" ? session.refetch : billing.refetch;
-  const billingAllowed =
-    billing.data !== undefined && (billing.data.access || billing.data.funding === undefined);
-  const billingLoaded = billing.data !== undefined;
   return useMemo(() => {
-    if (failed)
+    if (decision.state === "error")
       return {
         state: "error",
-        failed,
-        error,
+        failed: decision.failed,
+        error: decision.error,
         busy,
         retry,
       } as const;
-    if (!session.data) return { state: "loading" } as const;
-    if (session.data === "sign-in" || session.data === "sign-up")
-      return { state: session.data } as const;
-    if (session.data === "self-hosted") return { state: "allowed" } as const;
-    if (!billingLoaded) return { state: "loading" } as const;
-    return {
-      state: billingAllowed ? "allowed" : "blocked",
-    } as const;
-  }, [failed, error, busy, retry, session.data, billingLoaded, billingAllowed]);
+    return { state: decision.state } as const;
+  }, [decision.state, failed, error, busy, retry]);
 }
 
 export const AppAccess = createContext<ReturnType<typeof useAppAccess>>({ state: "loading" });

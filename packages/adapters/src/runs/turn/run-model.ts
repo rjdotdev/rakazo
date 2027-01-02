@@ -130,6 +130,7 @@ export async function fleetPrepareDeps(
   return {
     prisma: deps.prisma,
     ...(deps.inboundEmailDomain ? { inboundEmailDomain: deps.inboundEmailDomain } : {}),
+    appTriggers: deps.appTriggers,
     modelChange: {
       hostedProvider,
       secretStore: deps.secretStore,

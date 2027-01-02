@@ -726,6 +726,55 @@ describe("prepareFleetRequest create_child_routine", () => {
     });
   });
 
+  it("keeps Space and app events, and names each one on the card", async () => {
+    const { deps, prisma } = fakeFleet(fleet);
+    const account = { id: "account-1", provider: "example", app: "mail", label: "Work" };
+    Object.assign(prisma, { externalTriggerAccount: { findMany: vi.fn(async () => [account]) } });
+    const mail = { provider: "example", app: "mail", event: "received", accountId: "account-1" };
+    const on = {
+      event: ["deploy.done", { topic: "deploy.failed", contains: ["api"] }],
+      app: [mail, { ...mail, event: "labeled", config: { label: "Billing" } }],
+    };
+    const request = { bot_name: "Writer", name: "Watch", prompt: "Check", on };
+    const starts =
+      'Starts on event deploy.done, event deploy.failed only when it contains "api", app mail received for Work, app mail labeled for Work with label "Billing"';
+    expect(await prepareFleetRequest(deps, run, "create_child_routine", request)).toMatchObject({
+      canonical: { schedule: {}, on },
+      summary: { lines: [starts, "Prompt: Check"] },
+    });
+    expect(
+      await prepareFleetRequest(deps, run, "create_child_routine", {
+        ...request,
+        cron: "0 9 * * *",
+      }),
+    ).toMatchObject({
+      canonical: { schedule: { cron: "0 9 * * *" }, on },
+      summary: { lines: [expect.stringMatching(/^Repeats /), starts, "Prompt: Check"] },
+    });
+  });
+
+  it("refuses an app event this server has no provider for before asking the owner", async () => {
+    const { deps } = fakeFleet(fleet);
+    expect(
+      await prepareFleetRequest(
+        { ...deps, appTriggers: { getProvider: () => undefined } },
+        run,
+        "create_child_routine",
+        {
+          bot_name: "Writer",
+          name: "Watch",
+          prompt: "Check",
+          on: {
+            app: { provider: "example", app: "mail", event: "received", accountId: "account-1" },
+          },
+        },
+      ),
+    ).toEqual({
+      ok: false,
+      error: 'App trigger provider "example" is not configured on this server.',
+    });
+  });
+
   it("refuses events another member's bot or a one-time schedule cannot take", async () => {
     const { deps } = fakeFleet({
       bots: [...fleet.bots, { id: "bot-theirs", name: "Theirs", userId: "user-2" }],

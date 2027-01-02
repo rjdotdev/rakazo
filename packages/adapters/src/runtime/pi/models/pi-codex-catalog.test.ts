@@ -194,6 +194,24 @@ describe("resolveCodexOAuthDefaultModel", () => {
     ).resolves.toBe(LUNA);
   });
 
+  it("picks the newest available model when the recommended model is absent from the live catalog", async () => {
+    const cache = new CodexCatalogCache({
+      enabled: true,
+      fetch: vi.fn<typeof fetch>(async () =>
+        okResponse(
+          catalogPayload([
+            { slug: "gpt-5.6-luna", visibility: "list", supported_in_api: true },
+            { slug: LUNA, visibility: "list", supported_in_api: true },
+          ]),
+        ),
+      ),
+    });
+
+    await expect(
+      resolveCodexOAuthDefaultModel(cache, "user-test", oauthSecret(), "gpt-6.2-sol"),
+    ).resolves.toBe(LUNA);
+  });
+
   it("seeds the live cache on probe so a follow-up read avoids a duplicate fetch", async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () =>
       okResponse(catalogPayload([{ slug: LUNA, visibility: "list", supported_in_api: true }])),

@@ -20,7 +20,7 @@ const computer: ComputerRef = {
 function runWithRouting(options: {
   browserEgress: typeof setting | null;
   currentSetting?: typeof setting | null;
-  routeState?: "desktop" | "installing" | "default" | null;
+  routeState?: "desktop" | "proxy" | "installing" | "default" | null;
   route?: BrowserEgressRoute;
   issuerDisabled?: boolean;
   revoked?: boolean;
@@ -328,5 +328,46 @@ it("preserves the recovery error if the provider detects a damaged computer", as
   await expect(run.prepare()).rejects.toBe(damage);
   expect(run.updateMany).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ data: { browserEgressRoute: "installing" } }),
+  );
+});
+
+it("installs a proxy route, records browserEgressRoute=proxy, and cleans up when cleared", async () => {
+  const proxySetting = {
+    kind: "proxy" as const,
+    url: "http://proxy.example.net:8080",
+    hosts: ["www.example.com"],
+    revision: "24686078-c41e-4994-bdaa-5dd3721869bd",
+  };
+  const route = {
+    relay: "wss://app.example.test/egress",
+    ticket: "proxy-ticket",
+    hosts: proxySetting.hosts,
+  };
+  const activeRun = runWithRouting({
+    browserEgress: proxySetting as unknown as typeof setting,
+    routeState: null,
+    route,
+  });
+  await activeRun.prepare();
+  expect(activeRun.configureBrowserEgress).toHaveBeenCalledWith(computer, route, expect.anything());
+  expect(activeRun.updateMany).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      data: { browserEgressRoute: "proxy", browserEgressDeviceId: null },
+    }),
+  );
+
+  const clearedRun = runWithRouting({
+    browserEgress: null,
+    routeState: "proxy",
+  });
+  await clearedRun.prepare();
+  expect(clearedRun.releaseScreen).toHaveBeenCalledExactlyOnceWith(
+    computer,
+    expect.objectContaining({ keepScreenWarm: true, browserEgressActive: true }),
+  );
+  expect(clearedRun.updateMany).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      data: { browserEgressRoute: "cloud", browserEgressDeviceId: null },
+    }),
   );
 });

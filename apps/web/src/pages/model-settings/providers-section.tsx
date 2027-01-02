@@ -195,7 +195,7 @@ function AddProvider({
   } = useListSearch(providers, { text: (provider) => provider.name });
   const mainMatching =
     showSearch && !query.trim() && !showAll
-      ? matching.filter((provider) => MAIN_PROVIDER_IDS.has(provider.id))
+      ? matching.filter((provider) => !provider.baseUrl && MAIN_PROVIDER_IDS.has(provider.id))
       : [];
   const hasMore = mainMatching.length > 0 && mainMatching.length < matching.length;
   const shown = hasMore ? mainMatching : matching;

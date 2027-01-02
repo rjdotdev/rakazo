@@ -118,6 +118,9 @@ export const MAIN_MODEL_PROVIDER_OPTIONS: ReadonlyArray<{
   { provider: "anthropic", auth: "key", apiLabel: "Anthropic API" },
   { provider: "openrouter" },
   { provider: "google" },
+  { provider: "xai" },
+  { provider: "deepseek" },
+  { provider: "openai-compatible" },
 ];
 
 const DEFAULT_PROVIDER_COUNT = POPULAR_MODEL_PROVIDER_IDS.length;
@@ -216,7 +219,7 @@ export function connectableModelProviders<T extends ConnectableCatalogEntry>(
     const useApiLabel = option.provider === "openai" ? hasCodex : true;
     main.push({
       id: option.provider,
-      name: (useApiLabel ? option.apiLabel : undefined) ?? providerDisplayName(entry),
+      name: (useApiLabel ? option.apiLabel : undefined) ?? connectionProviderName(entry),
       ...(entry.auth ? { auth: entry.auth } : {}),
     });
   }

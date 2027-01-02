@@ -1,5 +1,6 @@
 import type { RoutineEvents } from "../../routines/routine-triggers.js";
 import {
+  asksForEvents,
   hasRoutineEvents,
   NO_ROUTINE_EVENTS,
   resolveRoutineEvents,
@@ -24,10 +25,7 @@ export async function routineEventsFor(
   if (input.on === undefined) return { ok: true, events: NO_ROUTINE_EVENTS };
   const parsed = toolEventsFromArg(input.on);
   if ("error" in parsed) return parsed;
-  const { webhook, git, chat, email, spaceEvents = [], appEvents = [] } = parsed.on;
-  if (!webhook && !git && !chat && !email && spaceEvents.length === 0 && appEvents.length === 0) {
-    return { ok: true, events: NO_ROUTINE_EVENTS };
-  }
+  if (!asksForEvents(parsed.on)) return { ok: true, events: NO_ROUTINE_EVENTS };
   if (input.oneShot) return { error: "A one-time schedule takes no events (on)." };
   const bot = await deps.prisma.bot.findFirst({
     where: { id: input.botId, spaceId: input.spaceId, archivedAt: null },

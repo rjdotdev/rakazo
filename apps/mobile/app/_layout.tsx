@@ -81,7 +81,13 @@ import { untilSessionReadable } from "../lib/api/session-readable";
 import { loadAppearancePreference, mobileTokens } from "../lib/appearance/appearance";
 import { capTextScaling } from "../lib/appearance/text-scale";
 import { replaceWithSignIn } from "../lib/auth/auth-routing";
-import { AccessGate, AppAccess, useAppAccess } from "../lib/billing/access-gate";
+import {
+  AccessGate,
+  AppAccess,
+  clearCachedAccessAllowed,
+  forgetServerAccessAllowed,
+  useAppAccess,
+} from "../lib/billing/access-gate";
 import { useReferral } from "../lib/billing/referral";
 import { AvatarScreenFocus } from "../lib/bots/avatar-life";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
@@ -161,10 +167,17 @@ import { InboxPane } from "./index";
 capTextScaling();
 configureForegroundNotifications();
 registerSessionDiskCache(clearSavedChats);
+registerSessionDiskCache(clearCachedAccessAllowed);
 registerAccountCacheInvalidator({
   forgetAccount: forgetCachedAccountInbox,
-  forgetServer: forgetCachedServerInboxes,
-  clearAll: clearAllCachedAccountInboxes,
+  forgetServer: (apiBase) => {
+    forgetCachedServerInboxes(apiBase);
+    forgetServerAccessAllowed(apiBase);
+  },
+  clearAll: () => {
+    clearAllCachedAccountInboxes();
+    clearCachedAccessAllowed();
+  },
 });
 registerInboxCacheDiskAdapter({
   writeAccount: writeCachedAccountInbox,

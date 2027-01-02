@@ -3403,10 +3403,6 @@ msgid "Browse MCP servers"
 msgstr "Przeglądaj serwery MCP"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
-msgid "Browse through this computer"
-msgstr "Przeglądaj przez ten komputer"
-
-#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Browser routing"
 msgstr "Routing przeglądarki"
 
@@ -3418,6 +3414,11 @@ msgstr "Przeglądanie przez chmurę"
 #: packages/i18n/src/activity-preview.ts
 msgid "FrKJfi"
 msgstr "Przeglądanie przez sparowany komputer"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/activity-preview.ts
+msgid "Browsing through proxy"
+msgstr "Przeglądanie przez serwer proxy"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -8891,6 +8892,10 @@ msgstr "Podoba Ci się Rakazo?"
 msgid "Enter a password"
 msgstr "Wpisz hasło"
 
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Enter a public http:// or https:// proxy address."
+msgstr "Wpisz publiczny adres proxy zaczynający się od http:// lub https://."
+
 #: apps/mobile/lib/api/endpoint.ts
 msgid "Enter a server URL"
 msgstr "Wpisz adres serwera"
@@ -13615,6 +13620,7 @@ msgstr "Otwiera okno drukowania przeglądarki. Jako drukarkę wybierz Zapisz jak
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Optional"
 msgstr "Opcjonalne"
@@ -13980,6 +13986,7 @@ msgstr "Klucze dostępu"
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Password"
 msgstr "Hasło"
 
@@ -14644,6 +14651,14 @@ msgstr "Komunikat dostawcy"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Providers"
 msgstr "Dostawcy"
+
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Proxy"
+msgstr "Proxy"
+
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Proxy URL"
+msgstr "Adres URL proxy"
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
@@ -20196,6 +20211,7 @@ msgstr "Profil użytkownika"
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Username"
 msgstr "Nazwa użytkownika"

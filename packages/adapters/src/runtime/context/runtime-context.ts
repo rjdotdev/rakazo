@@ -193,7 +193,10 @@ export function createRuntimeContextPolicy(
   request: AgentRunRequest,
   context?: Partial<AdapterContext>,
   options: {
-    checkpointProof?: Pick<TurnCache, "count" | "digest" | "startedAt" | "diagnostics">;
+    checkpointProof?: Pick<
+      TurnCache,
+      "count" | "digest" | "startedAt" | "diagnostics" | "cleanPrefix"
+    >;
     cacheTracker?: ContextCacheTracker;
     imageTokens?: ContextBudget["imageTokens"];
     credentialScope?: string;
@@ -975,9 +978,9 @@ export function createRuntimeContextPolicy(
         pendingProjection = undefined;
       }
     },
-    checkpointProof() {
+    checkpointProof(transformOnSave?: (message: Message) => Message) {
       if (!lastRequest || !sent?.messages.length) return;
-      return makeCheckpointProof(request, lastRequest, sent, hash);
+      return makeCheckpointProof(request, lastRequest, sent, hash, transformOnSave);
     },
     turnCache(): TurnCache | undefined {
       if (!lastRequest || !sent?.messages.length) return;

@@ -151,13 +151,7 @@ it("recovers a failed discovery and searches a long custom endpoint list during 
   );
   await act(async () =>
     [...document.querySelectorAll("button")]
-      .find((button) => button.textContent === "More providers")!
-      .click(),
-  );
-  await act(async () => document.querySelector<HTMLElement>('[aria-label="Provider"]')!.click());
-  await act(async () =>
-    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
-      .find((option) => option.textContent === "OpenAI-compatible")!
+      .find((button) => button.textContent === "OpenAI-compatible")!
       .click(),
   );
   const change = async (label: string, value: string) => {

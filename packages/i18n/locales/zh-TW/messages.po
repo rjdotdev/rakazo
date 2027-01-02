@@ -3404,10 +3404,6 @@ msgid "Browse MCP servers"
 msgstr "瀏覽 MCP 伺服器"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
-msgid "Browse through this computer"
-msgstr "透過這台電腦瀏覽"
-
-#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Browser routing"
 msgstr "瀏覽器路由"
 
@@ -3419,6 +3415,11 @@ msgstr "正在透過雲端瀏覽"
 #: packages/i18n/src/activity-preview.ts
 msgid "FrKJfi"
 msgstr "正在透過已配對的電腦瀏覽"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/activity-preview.ts
+msgid "Browsing through proxy"
+msgstr "正在透過 Proxy 瀏覽"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -8892,6 +8893,10 @@ msgstr "喜歡 Rakazo 嗎？"
 msgid "Enter a password"
 msgstr "請輸入密碼"
 
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Enter a public http:// or https:// proxy address."
+msgstr "請輸入公開的 http:// 或 https:// Proxy 位址。"
+
 #: apps/mobile/lib/api/endpoint.ts
 msgid "Enter a server URL"
 msgstr "請輸入伺服器網址"
@@ -13616,6 +13621,7 @@ msgstr "開啟瀏覽器的列印對話框。目的地請選擇「另存為 PDF�
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Optional"
 msgstr "選填"
@@ -13981,6 +13987,7 @@ msgstr "通行金鑰"
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Password"
 msgstr "密碼"
 
@@ -14645,6 +14652,14 @@ msgstr "供應商訊息"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Providers"
 msgstr "供應商"
+
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Proxy"
+msgstr "Proxy"
+
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Proxy URL"
+msgstr "Proxy URL"
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
@@ -20197,6 +20212,7 @@ msgstr "使用者對端"
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Username"
 msgstr "使用者名稱"

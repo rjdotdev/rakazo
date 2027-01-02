@@ -47,10 +47,10 @@ function server(fails: (partNumber: number, attempt: number) => boolean = () => 
 const requests = (sent: Sent[]) => sent.map(({ method, path }) => `${method} ${path}`);
 
 describe("uploadArtifactBytes", () => {
-  it("sends a file of up to 50 MiB in one request", async () => {
+  it("sends a file of up to 16 MiB in one request", async () => {
     const { sent, transport } = server();
     await expect(
-      uploadArtifactBytes({ botId: "bot-1" }, source(50 * MIB), meta, transport),
+      uploadArtifactBytes({ botId: "bot-1" }, source(16 * MIB), meta, transport),
     ).resolves.toEqual({ id: "artifact-1" });
     expect(sent).toEqual([
       {
@@ -60,7 +60,7 @@ describe("uploadArtifactBytes", () => {
           "content-type": "application/octet-stream",
           "x-rakazo-file-name": "quarter%20report.pdf",
         },
-        body: `0-${50 * MIB}`,
+        body: `0-${16 * MIB}`,
       },
     ]);
   });
@@ -80,7 +80,7 @@ describe("uploadArtifactBytes", () => {
   it("sends a larger file in parts, trying a failed part once more", async () => {
     const { sent, transport } = server((partNumber, attempt) => partNumber === 2 && attempt === 1);
     await expect(
-      uploadArtifactBytes({ groupId: "group-1" }, source(51 * MIB), meta, transport),
+      uploadArtifactBytes({ groupId: "group-1" }, source(49 * MIB), meta, transport),
     ).resolves.toEqual({ id: "artifact-1" });
     expect(requests(sent)).toEqual([
       "POST /api/artifacts/uploads",
@@ -94,9 +94,9 @@ describe("uploadArtifactBytes", () => {
     expect(JSON.parse(String(sent[0]!.body))).toEqual({
       groupId: "group-1",
       ...meta,
-      size: 51 * MIB,
+      size: 49 * MIB,
     });
-    expect(sent[5]!.body).toBe(`${48 * MIB}-${51 * MIB}`);
+    expect(sent[5]!.body).toBe(`${48 * MIB}-${49 * MIB}`);
     expect(JSON.parse(String(sent.at(-1)!.body)).parts).toEqual(
       [1, 2, 3, 4].map((partNumber) => ({ partNumber, receipt: `receipt-${partNumber}` })),
     );
@@ -105,7 +105,7 @@ describe("uploadArtifactBytes", () => {
   it("removes the stored parts when a part fails twice", async () => {
     const { sent, transport } = server((partNumber) => partNumber === 2);
     await expect(
-      uploadArtifactBytes({ botId: "bot-1" }, source(51 * MIB), meta, transport),
+      uploadArtifactBytes({ botId: "bot-1" }, source(49 * MIB), meta, transport),
     ).rejects.toThrow("refused 502");
     expect(requests(sent).at(-1)).toBe("DELETE /api/artifacts/uploads/up-1");
     expect(sent.at(-1)!.headers["x-rakazo-upload-token"]).toBe("token");

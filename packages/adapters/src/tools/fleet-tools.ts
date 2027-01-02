@@ -31,8 +31,8 @@ import type { BotModelChangeDeps } from "../models/model-selection.js";
 import { validateBotModelChange } from "../models/model-selection.js";
 import { routineEndInZone } from "../routines/routine-end.js";
 import {
+  asksForEvents,
   hasRoutineEvents,
-  NO_ROUTINE_EVENTS,
   resolveRoutineEvents,
   routineEventsInWords,
   routineEventsView,
@@ -113,6 +113,7 @@ export type FleetPrepareDeps = {
   prisma: PrismaClient;
   /** Where this server receives mail, if it does; an email trigger needs it. */
   inboundEmailDomain?: string;
+  appTriggers?: Parameters<typeof resolveRoutineEvents>[0]["appTriggers"];
   modelChange: Omit<BotModelChangeDeps, "prisma">;
 };
 
@@ -269,9 +270,9 @@ async function prepareChildRoutine(
     return refuse(`Unknown timezone "${timezone}". Use an IANA name like Europe/Paris.`);
   }
   const timing = compactScheduleInput(scheduleTimingArgs(args));
-  const on = argumentGiven(args.on) ? toolEventsFromArg(args.on) : undefined;
-  if (on && "error" in on) return refuse(on.error);
-  const asksEvents = Boolean(on && (on.on.webhook || on.on.git || on.on.chat || on.on.email));
+  const on = toolEventsFromArg(argumentGiven(args.on) ? args.on : {});
+  if ("error" in on) return refuse(on.error);
+  const asksEvents = asksForEvents(on.on);
   const eventsOnly = asksEvents && Object.keys(timing).length === 0;
   const resolved = eventsOnly ? undefined : resolveScheduleTiming(timing, timezone);
   if (resolved && !resolved.ok) return refuse(resolved.error);
@@ -292,14 +293,23 @@ async function prepareChildRoutine(
   if ("error" in child) return child;
   if (!child.thread) return refuse("That bot has no thread.");
   // Checked before the card too, so the owner is never asked to approve what cannot be saved.
-  const checked =
-    on && asksEvents
-      ? await resolveRoutineEvents(deps, child, run.userId, on.on)
-      : { ok: true as const, events: NO_ROUTINE_EVENTS };
+  const checked = await resolveRoutineEvents(
+    deps,
+    { ...child, spaceId: run.spaceId },
+    run.userId,
+    on.on,
+  );
   if ("error" in checked) return refuse(checked.error);
   const events = routineEventsView(checked.events);
+  const accountIds = on.on.appEvents?.map((sub) => sub.accountId);
+  const accounts = accountIds
+    ? await deps.prisma.externalTriggerAccount.findMany({
+        where: { id: { in: accountIds } },
+        select: { id: true, label: true },
+      })
+    : [];
   const eventLine = hasRoutineEvents(checked.events)
-    ? [`Starts on ${routineEventsInWords(events)}`]
+    ? [`Starts on ${routineEventsInWords(events, accounts)}`]
     : [];
 
   const when = resolved ? formatTime(resolved.nextRunAt, timezone) : "";

@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../database/client.js";
-import { chatHistoryRetentionDays, pruneChatHistory } from "./history-retention.js";
+import {
+  chatHistoryRetentionDays,
+  pruneChatHistory,
+  pruneRunActivityHistory,
+} from "./history-retention.js";
 
 const NOW = new Date("2026-11-17T00:00:00.000Z");
 
@@ -144,4 +148,15 @@ it("signals only the cart when retention deletes carted cards without pins", asy
   const onChange = vi.fn(async () => {});
   await pruneChatHistory(prisma, 30, NOW, onChange);
   expect(onChange).toHaveBeenCalledExactlyOnceWith("space-1", "cart");
+});
+
+it("prunes bounded batches of old ephemeral events and settled external effects", async () => {
+  const executeRaw = vi.fn().mockResolvedValueOnce(120).mockResolvedValueOnce(45);
+  const removed = await pruneRunActivityHistory(
+    { $executeRaw: executeRaw } as unknown as PrismaClient,
+    14,
+    NOW,
+  );
+  expect(removed).toBe(165);
+  expect(executeRaw).toHaveBeenCalledTimes(2);
 });

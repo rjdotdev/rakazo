@@ -1,5 +1,10 @@
 import type { BrowserEgressConsentProof } from "@rakazo/contracts";
-import { BrowserEgressApproval, BrowserEgressHosts, PAIRED_DEVICE_KIND } from "@rakazo/contracts";
+import {
+  BrowserEgressApproval,
+  BrowserEgressHosts,
+  BrowserEgressProxyRecord,
+  PAIRED_DEVICE_KIND,
+} from "@rakazo/contracts";
 import type { Prisma } from "@rakazo/db";
 import type { UserDeviceGateway } from "./host/user-device-protocol.js";
 
@@ -37,6 +42,10 @@ export function browserEgressApproval(value: unknown) {
   return BrowserEgressApproval.safeParse(value).data ?? null;
 }
 
+export function browserEgressProxyRecord(value: unknown) {
+  return BrowserEgressProxyRecord.safeParse(value).data ?? null;
+}
+
 export function matchesBrowserEgressApproval(
   current: BrowserEgressApproval | null,
   expected: Pick<BrowserEgressApproval, "deviceId" | "revision">,
@@ -45,6 +54,18 @@ export function matchesBrowserEgressApproval(
   return (
     current?.revision === expected.revision &&
     current.deviceId === expected.deviceId &&
+    (current.hosts.length === 0 ||
+      (hosts.length > 0 && hosts.every((host) => current.hosts.includes(host))))
+  );
+}
+
+export function matchesBrowserEgressProxy(
+  current: BrowserEgressProxyRecord | null,
+  expected: Pick<BrowserEgressProxyRecord, "revision">,
+  hosts: readonly string[],
+) {
+  return (
+    current?.revision === expected.revision &&
     (current.hosts.length === 0 ||
       (hosts.length > 0 && hosts.every((host) => current.hosts.includes(host))))
   );

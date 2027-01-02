@@ -18,6 +18,7 @@ import {
 } from "../../components/settings/SettingsRows";
 import { downloadArtifactBytes } from "../../lib/pages/artifact-open";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { selectedSpaceId } from "../../lib/query/rpc";
 import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 
 const NO_DOCS: MemoryDocument[] = [];
@@ -166,6 +167,20 @@ export function useMemoryDocumentActions({
  * heading + subtitle as clickable muted cards that open the editor in place.
  */
 export function SharedNotesSettings({
+  onOpenSpace,
+}: {
+  onOpenSpace?: (space: { id: string; name: string }) => void;
+}) {
+  // SettingsOverlay pins the account scope (`null`) so provider settings stay account-wide;
+  // Shared memory lists the open organization's Spaces, so it follows the selected Space.
+  return (
+    <SpaceRpcProvider spaceId={selectedSpaceId()}>
+      <SharedNotesSettingsList onOpenSpace={onOpenSpace} />
+    </SpaceRpcProvider>
+  );
+}
+
+function SharedNotesSettingsList({
   onOpenSpace,
 }: {
   onOpenSpace?: (space: { id: string; name: string }) => void;

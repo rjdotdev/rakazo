@@ -315,3 +315,67 @@ it("expires desktop invitations for private TLS listeners", () => {
   expect(tickets.verify(header, 122)).toEqual(invite);
   expect(tickets.verify(header, 123)).toBeUndefined();
 });
+
+it("bridges a proxy grant to the upstream tunnel and closes on revocation", async () => {
+  const proxyGrant = {
+    kind: "proxy",
+    userId: "user-example",
+    spaceId: "space-example",
+    botId: "bot-example",
+    runId: "run-example",
+    hosts: [host],
+    revision: "24686078-c41e-4994-bdaa-5dd3721869bd",
+    fence: 8,
+  } as const;
+  let allowed = true;
+  let changed: (() => void) | undefined;
+  const upstreamChunks: Buffer[] = [];
+  const server = await listen(undefined as unknown as Pick<UserDeviceGateway, "request">, {
+    authorizeProxy: async () =>
+      allowed
+        ? {
+            leaseExpiresAt: Date.now() + 60_000,
+            proxy: { url: "http://proxy.example.net:8080", username: "u", password: "p" },
+          }
+        : null,
+    dialProxy: async ({ proxy, targetHost, targetPort }) => {
+      expect(proxy).toEqual({ url: "http://proxy.example.net:8080", username: "u", password: "p" });
+      expect(targetHost).toBe(host);
+      expect(targetPort).toBe(443);
+      return new Duplex({
+        read() {},
+        write(chunk, _encoding, callback) {
+          upstreamChunks.push(Buffer.from(chunk));
+          this.push(Buffer.from("FROM-UPSTREAM"));
+          callback();
+        },
+      });
+    },
+    followChanges: async (_grant, notify, signal) => {
+      changed = notify;
+      await once(signal, "abort");
+    },
+  });
+  const proxyToken = browserEgressTickets(secret).sign({
+    ...proxyGrant,
+    hosts: [...proxyGrant.hosts],
+  });
+  const browser = new WebSocket(server.url(BROWSER_EGRESS_BROWSER_PATH), {
+    headers: { authorization: `Bearer ${proxyToken}`, [BROWSER_EGRESS_HOST_HEADER]: host },
+  });
+  try {
+    await once(browser, "open");
+    const reply = once(browser, "message");
+    browser.send(Buffer.from("HELLO-PROXY"));
+    const [data] = await reply;
+    expect(Buffer.from(data as Buffer).toString("utf8")).toBe("FROM-UPSTREAM");
+    expect(Buffer.concat(upstreamChunks).toString("utf8")).toBe("HELLO-PROXY");
+
+    allowed = false;
+    changed?.();
+    await once(browser, "close");
+  } finally {
+    browser.terminate();
+    await server.close();
+  }
+});

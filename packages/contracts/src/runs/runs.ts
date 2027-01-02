@@ -169,7 +169,7 @@ const RunActivityRowSchema = z.object({
   threadId: Id,
   status: RunStatus,
   trigger: RunTriggerSchema,
-  browserEgressRoute: z.enum(["desktop", "cloud"]).optional(),
+  browserEgressRoute: z.enum(["desktop", "proxy", "cloud"]).optional(),
   notificationsEnabled: z.boolean(),
   promptSnippet: z.string(),
   agentMessage: z

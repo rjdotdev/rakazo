@@ -3403,10 +3403,6 @@ msgid "Browse MCP servers"
 msgstr "تصفّح خوادم MCP"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
-msgid "Browse through this computer"
-msgstr "التصفح عبر هذا الحاسوب"
-
-#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Browser routing"
 msgstr "توجيه المتصفح"
 
@@ -3418,6 +3414,11 @@ msgstr "التصفح عبر السحابة"
 #: packages/i18n/src/activity-preview.ts
 msgid "FrKJfi"
 msgstr "التصفح عبر الحاسوب المقترن"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/activity-preview.ts
+msgid "Browsing through proxy"
+msgstr "التصفح عبر الخادم الوكيل"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -8891,6 +8892,10 @@ msgstr "هل يعجبك Rakazo؟"
 msgid "Enter a password"
 msgstr "أدخل كلمة مرور"
 
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Enter a public http:// or https:// proxy address."
+msgstr "أدخل عنوان خادم وكيل عامًا يبدأ بـ http:// أو https://."
+
 #: apps/mobile/lib/api/endpoint.ts
 msgid "Enter a server URL"
 msgstr "أدخل عنوان URL للخادم"
@@ -13615,6 +13620,7 @@ msgstr "يفتح مربع حوار الطباعة في متصفحك. اختر «
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Optional"
 msgstr "اختياري"
@@ -13980,6 +13986,7 @@ msgstr "مفاتيح المرور"
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Password"
 msgstr "كلمة المرور"
 
@@ -14644,6 +14651,14 @@ msgstr "رسالة المزوّد"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Providers"
 msgstr "المزوّدون"
+
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Proxy"
+msgstr "الخادم الوكيل"
+
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Proxy URL"
+msgstr "عنوان URL للخادم الوكيل"
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
@@ -20196,6 +20211,7 @@ msgstr "نظير مستخدم"
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Username"
 msgstr "اسم المستخدم"

@@ -24,6 +24,12 @@ vi.mock("../../../lib/query/rpc", () => {
       get: vi.fn(),
       update: vi.fn(),
       browserEgress: vi.fn(async () => ({ available: false, setting: null })),
+      setBrowserEgressProxy: vi.fn(async () => ({
+        kind: "proxy" as const,
+        url: "http://proxy.example.net:8080",
+        hasPassword: false,
+        hosts: [],
+      })),
       clearBrowserEgress: vi.fn(async () => null),
       restoreInstructions: vi.fn(),
       // Saved instructions mark the roster stale; nothing here reads it.
@@ -79,6 +85,8 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     Input: (props: ComponentProps<"input">) => <input {...props} />,
     Label: original.Label,
     Textarea: (props: ComponentProps<"textarea">) => <textarea {...props} />,
+    ToggleGroup: original.ToggleGroup,
+    ToggleGroupItem: original.ToggleGroupItem,
     toast: { success: vi.fn(), error: vi.fn() },
     OptionSelect,
     AlertDialog: original.AlertDialog,
@@ -406,6 +414,44 @@ it.each([
   );
   await act(async () => clear?.click());
   expect(rpc.bots.clearBrowserEgress).toHaveBeenCalledWith({ botId: bot().id });
+});
+
+it("lets the owner save an authenticated browser proxy and splits embedded URL credentials", async () => {
+  vi.mocked(rpc.bots.browserEgress).mockResolvedValueOnce({
+    available: true,
+    desktopAvailable: false,
+    setting: null,
+  });
+  await render();
+  await openSettings();
+  await act(flush);
+  const route = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Cloud",
+  );
+  expect(route).toBeDefined();
+  await act(async () => route?.click());
+
+  const urlInput = document.querySelector<HTMLInputElement>(
+    'input[placeholder="http://proxy.example.com:8080"]',
+  )!;
+  const setNativeValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setNativeValue.call(urlInput, "http://alice:s3cr3t@proxy.example.net:12321");
+    urlInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  const save = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Save",
+  );
+  await act(async () => save?.click());
+  expect(rpc.bots.setBrowserEgressProxy).toHaveBeenCalledWith({
+    botId: bot().id,
+    url: "http://proxy.example.net:12321",
+    username: "alice",
+    password: "s3cr3t",
+    keepPassword: false,
+    hosts: [],
+  });
 });
 
 it("asks once before switching who sees the bot's chats", async () => {

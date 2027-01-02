@@ -1258,6 +1258,8 @@ it("offers a searchable compatible server when hosted models name their own serv
   const view = await renderSettings();
   try {
     await click(buttons(providersSection() as HTMLElement, "Add provider")[0]);
+    expect(pickerOptions()).toEqual(["OpenAI-compatible", "More providers"]);
+    await choose("More providers");
     const options = pickerOptions();
     expect(options.filter((name) => name === "OpenAI-compatible")).toHaveLength(1);
     for (const preset of presets)
@@ -1277,6 +1279,7 @@ it("offers a searchable compatible server when hosted models name their own serv
     ).toBe("");
 
     await click(buttons(providersSection() as HTMLElement, "Add provider")[0]);
+    await choose("More providers");
     await choose("Concentrate AI");
     expect(titles(view.container)).toEqual(["Connect Concentrate AI"]);
     expect(
@@ -1292,7 +1295,7 @@ it("lists not-connected providers by name alone", async () => {
   const view = await renderSettings();
   try {
     await openPicker("Change Main model");
-    expect(pickerOptions()).toEqual(["DeepSeek", "Ollama Cloud", "OpenAI-compatible"]);
+    expect(pickerOptions()).toEqual(["DeepSeek", "OpenAI-compatible", "Ollama Cloud"]);
     expect(document.querySelectorAll("[cmdk-group-heading]")).toHaveLength(0);
   } finally {
     await view.unmount();

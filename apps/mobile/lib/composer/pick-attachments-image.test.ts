@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
     mimeType: "image/jpeg",
     width: 4000 as number | undefined,
     height: 3000 as number | undefined,
+    type: "image" as "image" | "video" | undefined,
   },
   assets: [] as Array<{
     uri: string;
@@ -20,6 +21,7 @@ const state = vi.hoisted(() => ({
     mimeType: string;
     width: number | undefined;
     height: number | undefined;
+    type?: "image" | "video";
   }>,
   file: vi.fn(),
   readBytes: vi.fn(),
@@ -83,6 +85,7 @@ function asset(overrides: Partial<typeof state.asset> = {}) {
     mimeType: "image/jpeg",
     width: 4000,
     height: 3000,
+    type: "image",
     ...overrides,
   };
   state.assets = [state.asset];
@@ -494,4 +497,84 @@ it("preserves PNG and closes the handle when inspection fails", async () => {
   expect((await pickFromLibrary()).attachments[0]?.previewUri).toBe(state.asset.uri);
   expect(state.manipulate).not.toHaveBeenCalled();
   expect(state.close).toHaveBeenCalledOnce();
+});
+
+describe("library video picks", () => {
+  it("requests images and videos and attaches a library video without image manipulation", async () => {
+    const ImagePicker = await import("expo-image-picker");
+    asset({
+      uri: "file:///fake/clip.mov",
+      fileName: "clip.mov",
+      mimeType: "video/quicktime",
+      type: "video",
+      width: 1920,
+      height: 1080,
+    });
+
+    const result = await pickFromLibrary();
+
+    expect(ImagePicker.launchImageLibraryAsync).toHaveBeenCalledWith({
+      mediaTypes: ["images", "videos"],
+      allowsMultipleSelection: true,
+      quality: 1,
+    });
+    expect(state.manipulate).not.toHaveBeenCalled();
+    expect(result.skipped).toEqual([]);
+    expect(result.attachments).toHaveLength(1);
+    expect(result.attachments[0]).toMatchObject({
+      name: "clip.mov",
+      mimeType: "video/quicktime",
+      contentBase64: "aGVsbG8=",
+    });
+    expect(result.attachments[0]?.previewUri).toBeUndefined();
+  });
+
+  it("defaults unnamed video picks to a .mov filename", async () => {
+    asset({
+      uri: "file:///fake/video",
+      fileName: null,
+      mimeType: "video/quicktime",
+      type: "video",
+    });
+
+    const result = await pickFromLibrary();
+
+    expect(result.skipped).toEqual([]);
+    expect(result.attachments[0]?.name).toMatch(/^video-.*\.mov$/);
+    expect(result.attachments[0]?.mimeType).toBe("video/quicktime");
+  });
+
+  it("skips an oversized library video without reading it", async () => {
+    asset({
+      uri: "file:///fake/large.mp4",
+      fileName: "large.mp4",
+      mimeType: "video/mp4",
+      type: "video",
+    });
+    state.info.mockReturnValue({ size: 251 * 1024 * 1024 });
+
+    const result = await pickFromLibrary();
+
+    expect(state.base64).not.toHaveBeenCalled();
+    expect(result.attachments).toEqual([]);
+    expect(result.skipped).toEqual([{ name: "large.mp4", reason: "over 250 MiB" }]);
+  });
+
+  it("skips an unnamed video with an unsupported MIME type without reading it", async () => {
+    asset({
+      uri: "file:///fake/clip",
+      fileName: null,
+      mimeType: "video/webm",
+      type: "video",
+    });
+
+    const result = await pickFromLibrary();
+
+    expect(state.base64).not.toHaveBeenCalled();
+    expect(result.attachments).toEqual([]);
+    expect(result.skipped).toHaveLength(1);
+    expect(result.skipped[0]?.name).toMatch(/^video-/);
+    expect(result.skipped[0]?.name).not.toMatch(/\.mov$/);
+    expect(result.skipped[0]?.reason).toBe("unsupported type");
+  });
 });

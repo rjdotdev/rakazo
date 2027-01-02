@@ -121,6 +121,7 @@ export interface RouterDeps {
   /** The computers people paired, never this server's own screen; absent when none can be. */
   userDevices?: Pick<UserDeviceGateway, "pairedSince">;
   browserEgressEnabled?: boolean;
+  desktopBrowserEgressEnabled?: boolean;
   prisma: PrismaClient;
   events: ThreadEvents;
   realtime?: RealtimeFanout;

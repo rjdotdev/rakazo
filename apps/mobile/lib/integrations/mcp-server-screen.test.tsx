@@ -398,7 +398,11 @@ it("retains unsaved choices after a server refresh without overwriting newer gra
   expect(writes().some(([path]) => path === "mcp/servers/organizationTools")).toBe(false);
   await tap("Cancel");
   await tap("Edit organization access");
-  expect(choice()?.checked).toBe(false);
+  // The new revision reads the server's tools again, so the choice is back once they load.
+  await vi.waitFor(async () => {
+    await act(flush);
+    expect(choice()?.checked).toBe(false);
+  });
 });
 
 it("blocks future tools without probing a shared server with no tools", async () => {

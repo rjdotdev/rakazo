@@ -215,10 +215,12 @@ export function useOnboardingModel({
           label:
             option.apiLabel ??
             (signIn && entry.signIn !== "auth-url" ? entry.oauthLabel : undefined) ??
-            providerDisplayName(
-              localizeModelEntry(entry ?? { provider: option.provider }),
-              option.auth,
-            ),
+            (option.provider === OPENAI_COMPATIBLE_PROVIDER_ID
+              ? OPENAI_COMPATIBLE_PROVIDER_NAME
+              : providerDisplayName(
+                  localizeModelEntry(entry ?? { provider: option.provider }),
+                  option.auth,
+                )),
         };
       }),
       ...(offerCredits
@@ -232,27 +234,25 @@ export function useOnboardingModel({
         : []),
     ];
     const rest = popularModelProvidersFirst(
-      providers
-        .filter(
-          (entry) =>
-            !MAIN_MODEL_PROVIDER_OPTIONS.some((option) => option.provider === entry.provider),
-        )
-        .flatMap((entry) => {
-          const item = {
+      providers.flatMap((entry) => {
+        const presets = (entry.endpointPresets ?? []).map((preset) => ({
+          value: `${ENDPOINT_PRESET_OPTION}${preset.baseUrl}`,
+          label: preset.name,
+        }));
+        if (MAIN_MODEL_PROVIDER_OPTIONS.some((option) => option.provider === entry.provider)) {
+          return presets;
+        }
+        return [
+          {
             value: entry.provider,
             label:
               entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID
                 ? OPENAI_COMPATIBLE_PROVIDER_NAME
                 : (entry.providerName ?? entry.provider),
-          };
-          return [
-            item,
-            ...(entry.endpointPresets ?? []).map((preset) => ({
-              value: `${ENDPOINT_PRESET_OPTION}${preset.baseUrl}`,
-              label: preset.name,
-            })),
-          ];
-        }),
+          },
+          ...presets,
+        ];
+      }),
       (option) => option.value,
       (option) => option.label,
     );

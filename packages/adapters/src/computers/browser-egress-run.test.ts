@@ -127,3 +127,32 @@ it("issues an all-sites route when hosts is empty and desktop confirms it, and r
   expect(matchesBrowserEgressApproval(allSites, ticket, ["any-public-site.example"])).toBe(true);
   expect(matchesBrowserEgressApproval(setting, ticket, [])).toBe(false);
 });
+
+it("issues a proxy route without a desktop gateway and omits proxy credentials from the ticket", async () => {
+  const proxySetting = {
+    kind: "proxy" as const,
+    url: "http://proxy.example.net:8080",
+    username: "alice",
+    passwordCiphertext: "sealed-password",
+    hosts: ["www.example.com"],
+    revision: "24686078-c41e-4994-bdaa-5dd3721869bd",
+  };
+  const issuer = browserEgressRouteIssuer(prisma, undefined, origin, secret)!;
+  const route = await issuer({ ...input, setting: proxySetting });
+  expect(route?.relay).toBe("wss://app.example.test/api/devices/browser-egress");
+  expect(route?.hosts).toEqual(["www.example.com"]);
+  expect(route?.ticket).not.toContain("sealed-password");
+  const ticket = browserEgressTickets(userDeviceForwardSecret(secret)).verify(
+    `Bearer ${route?.ticket}`,
+  );
+  expect(ticket).toEqual({
+    kind: "proxy",
+    userId: run.userId,
+    spaceId: run.spaceId,
+    botId: run.botId,
+    runId: run.id,
+    hosts: proxySetting.hosts,
+    revision: proxySetting.revision,
+    fence: input.fence,
+  });
+});

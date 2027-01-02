@@ -1,4 +1,4 @@
-import { ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES } from "@rakazo/contracts";
+import { ATTACHMENT_UPLOAD_CHUNK_BYTES } from "@rakazo/contracts";
 import { retry } from "../primitives/retry.js";
 
 // A stalled upload fails rather than holding its send open; the deadline grows with the file, so
@@ -53,7 +53,8 @@ export function sharedUploadBytes(sizes: readonly number[]): number | undefined 
 }
 
 /**
- * Sends the file's bytes as they are (single request <= 50 MiB, chunked above that).
+ * Sends the file's bytes as they are. A file larger than one part goes in parts, so on a slow
+ * connection only a part has to arrive within the server's limit for one request.
  * `sharedBytes` comes from `sharedUploadBytes` when other files upload at the same time.
  */
 export async function uploadArtifactBytes(
@@ -63,7 +64,7 @@ export async function uploadArtifactBytes(
   transport: ArtifactUploadTransport,
   sharedBytes = source.size,
 ): Promise<UploadedArtifact> {
-  if (source.size > ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES) {
+  if (source.size > ATTACHMENT_UPLOAD_CHUNK_BYTES) {
     return uploadArtifactBytesChunked(target, source, meta, transport);
   }
   const { name, ...rest } = meta;

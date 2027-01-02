@@ -162,6 +162,42 @@ it("disables skill rows while a completed save is refreshing the catalog", async
   }
 });
 
+it("says a skill could not be loaded after an edit was cancelled", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const skill = { id: "skill-fixture", name: "greeting", description: "", content: "Hello" };
+  api.list.mockResolvedValue([skill]);
+  api.get.mockResolvedValue(skill);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const click = (text: string) =>
+    act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((entry) => entry.textContent?.includes(text))
+        ?.click(),
+    );
+  try {
+    await show(root, <AgentSkills />);
+    await click("greeting");
+    const textarea = container.querySelector("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+        textarea,
+        "Hello there",
+      );
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("Cancel");
+    api.get.mockRejectedValue(new Error("offline"));
+    await click("greeting");
+    expect(container.textContent).toContain("Could not load skill");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("submits the chosen shared scope after losing management permission", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   organization.role = "admin";

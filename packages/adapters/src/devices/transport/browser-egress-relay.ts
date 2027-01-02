@@ -17,6 +17,8 @@ import {
   BROWSER_EGRESS_SETUP_MS,
   browserEgressTickets,
 } from "./browser-egress-ticket.js";
+import type { DialUpstreamProxyOptions, UpstreamProxyConfig } from "./upstream-proxy-connect.js";
+import { dialUpstreamProxyConnect } from "./upstream-proxy-connect.js";
 
 const MAX_FRAME_BYTES = 128 * 1024;
 const AUTHORIZATION_MAX_AGE_MS = 60_000;
@@ -26,8 +28,14 @@ const TUNNELS_PER_RUN = 32;
 const BROWSER_EGRESS_HOST_HEADER = "x-rakazo-egress-host";
 
 type BrowserTicket = Extract<BrowserEgressTicket, { kind: "browser" }>;
+type ProxyTicket = Extract<BrowserEgressTicket, { kind: "proxy" }>;
 type DesktopTicket = Extract<BrowserEgressTicket, { kind: "desktop" }>;
 type Upgrade = { request: IncomingMessage; socket: Duplex; head: Buffer };
+
+type AuthorizedProxyRoute = {
+  leaseExpiresAt: number;
+  proxy: UpstreamProxyConfig;
+};
 
 function accept(wss: WebSocketServer, { request, socket, head }: Upgrade) {
   return new Promise<WebSocket>((resolve, reject) => {
@@ -90,10 +98,12 @@ export function openBrowserEgressSocket(url: URL, credential: string, signal: Ab
 export function createBrowserEgressRelay(deps: {
   secret: string;
   address: string;
-  devices: Pick<UserDeviceGateway, "request">;
-  authorize: (grant: BrowserTicket, host: string) => Promise<number | null>;
+  devices?: Pick<UserDeviceGateway, "request">;
+  authorize?: (grant: BrowserTicket, host: string) => Promise<number | null>;
+  authorizeProxy?: (grant: ProxyTicket, host: string) => Promise<AuthorizedProxyRoute | null>;
+  dialProxy?: (options: DialUpstreamProxyOptions) => Promise<Duplex>;
   followChanges?: (
-    grant: BrowserTicket,
+    grant: BrowserTicket | ProxyTicket,
     changed: () => void,
     signal: AbortSignal,
   ) => Promise<unknown>;
@@ -139,6 +149,9 @@ export function createBrowserEgressRelay(deps: {
   }
 
   async function browse(upgrade: Upgrade, grant: BrowserTicket) {
+    if (!deps.devices || !deps.authorize) return refuse(upgrade.socket, "403 Forbidden");
+    const authorize = deps.authorize;
+    const devices = deps.devices;
     const requestedHost = BrowserEgressHost.safeParse(
       upgrade.request.headers[BROWSER_EGRESS_HOST_HEADER],
     ).data;
@@ -188,7 +201,7 @@ export function createBrowserEgressRelay(deps: {
       }
       checking = true;
       const checkedAt = Date.now();
-      void deps.authorize(grant, host).then(
+      void authorize(grant, host).then(
         (lease) => {
           checking = false;
           if (signal.aborted) return;
@@ -208,7 +221,7 @@ export function createBrowserEgressRelay(deps: {
     let stage = "authorization";
     try {
       const checkedAt = Date.now();
-      const lease = await withAbort(deps.authorize(grant, host), setup);
+      const lease = await withAbort(authorize(grant, host), setup);
       if (!lease || lease <= Date.now()) return refuse(upgrade.socket, "403 Forbidden");
       signal.throwIfAborted();
       schedule(lease, checkedAt);
@@ -230,7 +243,7 @@ export function createBrowserEgressRelay(deps: {
         expiresAt: Date.now() + BROWSER_EGRESS_SETUP_MS,
       });
       const control = (async () => {
-        for await (const _ of deps.devices.request(
+        for await (const _ of devices.request(
           grant.userId,
           {
             method: "browserEgress",
@@ -277,6 +290,110 @@ export function createBrowserEgressRelay(deps: {
     }
   }
 
+  async function browseProxy(upgrade: Upgrade, grant: ProxyTicket) {
+    if (!deps.authorizeProxy) return refuse(upgrade.socket, "403 Forbidden");
+    const authorizeProxy = deps.authorizeProxy;
+    const dialProxy = deps.dialProxy ?? dialUpstreamProxyConnect;
+    const requestedHost = BrowserEgressHost.safeParse(
+      upgrade.request.headers[BROWSER_EGRESS_HOST_HEADER],
+    ).data;
+    if (!requestedHost || (grant.hosts.length > 0 && !grant.hosts.includes(requestedHost)))
+      return refuse(upgrade.socket, "403 Forbidden");
+    const host = requestedHost;
+    const count = active.get(grant.runId) ?? 0;
+    if (count >= TUNNELS_PER_RUN) return refuse(upgrade.socket, "429 Too Many Requests");
+    active.set(grant.runId, count + 1);
+    const controller = new AbortController();
+    const signal = AbortSignal.any([shutdown.signal, controller.signal]);
+    upgrade.socket.once("close", () => controller.abort());
+    let upstream: Duplex | undefined;
+    let authorizedUntil = 0;
+    let authorizationTimer: ReturnType<typeof setTimeout> | undefined;
+    let recheckTimer: ReturnType<typeof setTimeout> | undefined;
+    let checking = false;
+    let changedDuringCheck = false;
+
+    function fail(stage: string) {
+      if (signal.aborted) return;
+      getLogger().warn("browser_routing.tunnel_failed", { stage });
+      controller.abort();
+    }
+
+    function schedule(lease: number, checkedAt: number) {
+      authorizedUntil = Math.min(lease, checkedAt + AUTHORIZATION_MAX_AGE_MS);
+      clearTimeout(authorizationTimer);
+      clearTimeout(recheckTimer);
+      const remaining = authorizedUntil - Date.now();
+      authorizationTimer = setTimeout(() => controller.abort(), remaining);
+      authorizationTimer.unref();
+      recheckTimer = setTimeout(
+        recheck,
+        Math.max(LEASE_RECHECK_MIN_DELAY_MS, remaining - LEASE_RECHECK_MARGIN_MS),
+      );
+      recheckTimer.unref();
+    }
+
+    function recheck() {
+      if (signal.aborted) return;
+      if (checking) {
+        changedDuringCheck = true;
+        return;
+      }
+      checking = true;
+      const checkedAt = Date.now();
+      void authorizeProxy(grant, host).then(
+        (authorized) => {
+          checking = false;
+          if (signal.aborted) return;
+          if (!authorized || Math.min(authorized.leaseExpiresAt, authorizedUntil) <= Date.now()) {
+            controller.abort();
+          } else if (changedDuringCheck) {
+            changedDuringCheck = false;
+            recheck();
+          } else {
+            schedule(authorized.leaseExpiresAt, checkedAt);
+          }
+        },
+        () => fail("reauthorization"),
+      );
+    }
+
+    const setup = deadlineSignal(BROWSER_EGRESS_SETUP_MS, signal);
+    let stage = "authorization";
+    try {
+      const checkedAt = Date.now();
+      const authorized = await withAbort(authorizeProxy(grant, host), setup);
+      if (!authorized || authorized.leaseExpiresAt <= Date.now()) {
+        return refuse(upgrade.socket, "403 Forbidden");
+      }
+      signal.throwIfAborted();
+      schedule(authorized.leaseExpiresAt, checkedAt);
+      void deps.followChanges?.(grant, recheck, signal).catch(() => fail("approval updates"));
+      stage = "upstream proxy";
+      upstream = await dialProxy({
+        proxy: authorized.proxy,
+        targetHost: host,
+        targetPort: 443,
+        signal: setup,
+      });
+      signal.throwIfAborted();
+      stage = "browser upgrade";
+      const browser = await accept(wss, upgrade);
+      await bridgeBrowserEgressStreams(createWebSocketStream(browser), upstream, signal);
+    } catch (error) {
+      fail(stage);
+      throw error;
+    } finally {
+      controller.abort();
+      clearTimeout(authorizationTimer);
+      clearTimeout(recheckTimer);
+      upstream?.destroy();
+      const remaining = (active.get(grant.runId) ?? 1) - 1;
+      if (remaining) active.set(grant.runId, remaining);
+      else active.delete(grant.runId);
+    }
+  }
+
   return {
     handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): boolean {
       const path = URL.parse(request.url ?? "", "http://device")?.pathname;
@@ -296,7 +413,9 @@ export function createBrowserEgressRelay(deps: {
       const upgrade = { request, socket, head };
       const task =
         path === BROWSER_EGRESS_BROWSER_PATH
-          ? grant.kind === "browser" && browse(upgrade, grant)
+          ? grant.kind === "browser"
+            ? browse(upgrade, grant)
+            : grant.kind === "proxy" && browseProxy(upgrade, grant)
           : grant.kind === "desktop" && join(upgrade, grant, path === BROWSER_EGRESS_INTERNAL_PATH);
       if (!task) refuse(socket, "403 Forbidden");
       else

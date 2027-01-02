@@ -3403,10 +3403,6 @@ msgid "Browse MCP servers"
 msgstr "MCP सर्वर ब्राउज़ करें"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
-msgid "Browse through this computer"
-msgstr "इस कंप्यूटर से ब्राउज़ करें"
-
-#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Browser routing"
 msgstr "ब्राउज़र रूटिंग"
 
@@ -3418,6 +3414,11 @@ msgstr "क्लाउड से ब्राउज़ कर रहा है"
 #: packages/i18n/src/activity-preview.ts
 msgid "FrKJfi"
 msgstr "पेयर किए गए कंप्यूटर से ब्राउज़ कर रहा है"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/activity-preview.ts
+msgid "Browsing through proxy"
+msgstr "प्रॉक्सी से ब्राउज़ कर रहा है"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -8891,6 +8892,10 @@ msgstr "Rakazo पसंद आ रहा है?"
 msgid "Enter a password"
 msgstr "पासवर्ड दर्ज करें"
 
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Enter a public http:// or https:// proxy address."
+msgstr "कोई सार्वजनिक http:// या https:// प्रॉक्सी पता दर्ज करें।"
+
 #: apps/mobile/lib/api/endpoint.ts
 msgid "Enter a server URL"
 msgstr "सर्वर URL दर्ज करें"
@@ -13615,6 +13620,7 @@ msgstr "आपके ब्राउज़र का प्रिंट डा�
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Optional"
 msgstr "वैकल्पिक"
@@ -13980,6 +13986,7 @@ msgstr "पासकी"
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Password"
 msgstr "पासवर्ड"
 
@@ -14644,6 +14651,14 @@ msgstr "प्रोवाइडर संदेश"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Providers"
 msgstr "प्रोवाइडर"
+
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Proxy"
+msgstr "प्रॉक्सी"
+
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+msgid "Proxy URL"
+msgstr "प्रॉक्सी URL"
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
@@ -20196,6 +20211,7 @@ msgstr "यूज़र पीयर"
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+#: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Username"
 msgstr "यूज़रनेम"

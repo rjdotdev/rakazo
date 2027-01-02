@@ -118,6 +118,53 @@ describe("emulated sendblue platform outbound", () => {
     ]);
   });
 
+  it.each([
+    "5 * 3 * 2 = 30",
+    "rm *.log *.tmp",
+    "Set my_file_name, not ~5~ or `a*b*c`'s marks",
+    "*",
+    "~~~ No files available",
+  ])("keeps the signs that are not formatting in %s", async (body) => {
+    const { emulator, surface } = createHarness();
+    const threadId = await surface.openDirectThread("sendblue", "+15557654321", context);
+    await surface.sendToThread({ threadId, body }, context);
+
+    expect(emulator.sent).toMatchObject([{ body: body.replaceAll("`", "") }]);
+  });
+
+  it("sends Markdown as plain text", async () => {
+    const { emulator, surface } = createHarness();
+    const threadId = await surface.openDirectThread("sendblue", "+15557654321", context);
+    const body = [
+      "# Done",
+      "",
+      "**See** [_the_ page](https://example.com) and ~~not~~ <https://example.com/a_b>",
+      "![Chart](https://example.com/chart.png)",
+      "",
+      "- Run:",
+      "  ```sh",
+      "  rm *.log",
+      "  ls",
+      "  ```",
+    ].join("\n");
+    await surface.sendToThread({ threadId, body }, context);
+
+    expect(emulator.sent).toMatchObject([
+      {
+        body: [
+          "Done",
+          "",
+          "See the page (https://example.com) and not <https://example.com/a_b>",
+          "Chart (https://example.com/chart.png)",
+          "",
+          "• Run:",
+          "  rm *.log",
+          "  ls",
+        ].join("\n"),
+      },
+    ]);
+  });
+
   it("posts to a group via the thread id captured from an inbound group event", async () => {
     const { emulator, surface, events } = createHarness();
     await surface.handleWebhook(

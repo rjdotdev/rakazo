@@ -201,23 +201,32 @@ export function routineTriggerListView(row: {
 }
 
 /** A routine's events (`routineEventsView`) in words, for a card the owner approves. */
-export function routineEventsInWords(on: ReturnType<typeof routineEventsView>): string {
+export function routineEventsInWords(
+  on: ReturnType<typeof routineEventsView>,
+  accounts: readonly { id: string; label: string }[],
+): string {
   return Object.entries(on)
+    .flatMap(([key, value]) => [value].flat().map((item) => [key, item] as const))
     .map(([key, value]) => {
       if (typeof value !== "object" || value === null) {
         return value === true ? key : `${key} ${value}`;
       }
-      const { contains, where, ...named } = value as RoutineEventFilter & Record<string, unknown>;
-      const source = Object.values(named).find((item) => typeof item === "string");
+      const { contains, where, config, topic, senders, app, event, accountId } =
+        value as RoutineEventFilter & Record<string, unknown>;
+      const account = accounts.find(({ id }) => id === accountId)?.label;
+      const source = [topic, senders, app, event].filter(Boolean).join(" ");
+      const settings = Object.entries(config ?? {}).map(
+        ([name, setting]) => `${name} ${JSON.stringify(setting)}`,
+      );
       const conditions = [
         ...(contains ? [`it contains ${quotedEventPhrases(contains, "en")}`] : []),
         ...Object.entries(where ?? {}).map(
           ([field, values]) => `${field} has ${quotedEventPhrases(values, "en")}`,
         ),
       ];
-      return `${key}${source ? ` ${source}` : ""}${
-        conditions.length ? ` only when ${conditions.join(" and ")}` : ""
-      }`;
+      return `${key}${source ? ` ${source}` : ""}${account ? ` for ${account}` : ""}${
+        settings.length ? ` with ${settings.join(" and ")}` : ""
+      }${conditions.length ? ` only when ${conditions.join(" and ")}` : ""}`;
     })
     .join(", ");
 }
@@ -246,6 +255,13 @@ type ToolEvents = {
   spaceEvents?: SpaceEventSub[];
   appEvents?: AppEventSub[];
 };
+
+/** Whether a tool's `on` turns any event on. */
+export function asksForEvents(on: ToolEvents): boolean {
+  return Boolean(
+    on.webhook || on.git || on.chat || on.email || on.spaceEvents?.length || on.appEvents?.length,
+  );
+}
 
 const CONTAINS_ERROR = `contains is up to ${ROUTINE_EVENT_CONTAINS_MAX} words or phrases, each at most ${ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters.`;
 
@@ -542,19 +558,9 @@ export async function resolveRoutineEvents(
   userId: string,
   on: ToolEvents,
 ): Promise<{ ok: true; events: RoutineEvents } | { error: string }> {
-  const spaceEvents = on.spaceEvents ?? [];
   const appEvents = on.appEvents ?? [];
   let messageProvider: string | null = null;
-  if (
-    !on.webhook &&
-    !on.git &&
-    !on.chat &&
-    !on.email &&
-    spaceEvents.length === 0 &&
-    appEvents.length === 0
-  ) {
-    return { ok: true, events: [] };
-  }
+  if (!asksForEvents(on)) return { ok: true, events: [] };
   if (bot.userId !== userId) {
     return { error: "Only the bot's creator can start its routines from events." };
   }

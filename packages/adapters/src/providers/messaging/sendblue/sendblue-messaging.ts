@@ -1,5 +1,8 @@
 import type { MessagingOutboundStatus } from "@rakazo/adapter-kit";
 import { asRecord } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
+import type { AdapterPostableMessage } from "chat";
+import { parseMarkdown, stringifyMarkdown, walkAst } from "chat";
 import type { SendblueAdapterConfig, SendblueThreadId } from "chat-adapter-sendblue";
 import { isPermanentHttpSendError } from "../../../messaging/http-send-error.js";
 import {
@@ -49,6 +52,7 @@ export const sendblueMessaging = defineMessagingPlatform({
         // texts and stall the outbox drain; the outbox owns retries instead.
         Object.assign(sendblue, {
           isDM,
+          renderOutbound,
           sdk: sendblue.getSdk().withOptions({
             maxRetries: 0,
             timeout: MESSAGING_SEND_TIMEOUT_MS,
@@ -75,6 +79,61 @@ export const sendblueMessaging = defineMessagingPlatform({
     };
   },
 });
+
+/** The text sent for a reply, in place of the SDK's rendering. */
+function renderOutbound(message: AdapterPostableMessage): string {
+  if (typeof message === "string") return withoutMarkdownMarks(message);
+  if ("markdown" in message) return withoutMarkdownMarks(message.markdown);
+  return "ast" in message ? withoutMarkdownMarks(stringifyMarkdown(message.ast)) : "";
+}
+
+/**
+ * Removes only what Markdown reads as formatting, by position, so all other text is sent as
+ * written. The SDK's regular expressions also delete the signs in "5 * 3 * 2".
+ */
+function withoutMarkdownMarks(source: string): string {
+  const edits: [from: number, to: number, by: string][] = [];
+  try {
+    walkAst(parseMarkdown(source), (node) => {
+      const start = node.position?.start.offset ?? 0;
+      const end = node.position?.end.offset ?? 0;
+      const first = source[start] ?? "";
+      if (node.type === "inlineCode") edits.push([start, end, node.value]);
+      if (node.type === "image") edits.push([start, end, `${node.alt ?? ""} (${node.url})`.trim()]);
+      // Indented code has no marks. A fence's later lines drop the indentation the fence had.
+      if (node.type === "code" && node.value && "`~".includes(first)) {
+        const line = source.slice(source.lastIndexOf("\n", start) + 1, start);
+        const indent = line.replace(/[^>]/g, " ");
+        edits.push([start, end, node.value.replaceAll("\n", `\n${indent}`)]);
+      }
+      // A sign alone on its line is an empty item, and stays.
+      if (node.type === "listItem" && node.children.length && "-*+".includes(first))
+        edits.push([start, start + 1, "•"]);
+      if (
+        node.type === "strong" ||
+        node.type === "emphasis" ||
+        (node.type === "delete" && source.startsWith("~~", start)) ||
+        (node.type === "heading" && first === "#") ||
+        (node.type === "link" && first === "[")
+      ) {
+        const from = node.children[0]?.position?.start.offset;
+        const to = node.children.at(-1)?.position?.end.offset;
+        const address = node.type === "link" ? ` (${node.url})` : "";
+        if (from !== undefined && to !== undefined)
+          edits.push([start, from, ""], [to, end, address]);
+      }
+      return node;
+    });
+  } catch (error) {
+    // The parser recurses once per nesting level, so hundreds of nested markers overflow the stack.
+    getLogger().warn("sending a Sendblue reply as written: parsing its Markdown failed", { error });
+    return source;
+  }
+  // From the end, so earlier positions still hold.
+  return edits
+    .sort(([a], [b]) => b - a)
+    .reduce((text, [from, to, by]) => text.slice(0, from) + by + text.slice(to), source);
+}
 
 /** chat-adapter-sendblue's thread ids, available before its module loads. */
 function encodeSendblueThreadId({ fromNumber, contactNumber, groupId }: SendblueThreadId): string {
