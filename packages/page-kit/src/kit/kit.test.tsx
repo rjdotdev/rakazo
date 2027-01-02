@@ -457,12 +457,18 @@ describe("page kit", () => {
     expect(node!.detailLines.every((line) => [...line].length <= 13)).toBe(true);
     expect(node!.labelLines).toHaveLength(3);
     expect(node!.detailLines).toHaveLength(3);
-    const single = (label: string) =>
-      layoutDiagram([{ id: "one", label }], [], false, false).nodes[0]!;
+    const single = (label: string, detail?: string) =>
+      layoutDiagram([{ id: "one", label, detail }], [], false, false).nodes[0]!;
     expect(node!.height).toBeGreaterThan(single("Review changes").height);
+    // The box holds the detail as well as the label.
+    expect(node!.height).toBeGreaterThan(single("日本語".repeat(8)).height);
+    expect(single("Send", "after the review").width).toBeGreaterThan(single("Send").width);
     // A wide character takes the room of two narrow ones.
     expect(single("日本語の処理").width).toBe(single("twelve chars").width);
-    expect(single("Review changes").width).toBeGreaterThan(single("twelve chars").width);
+    const twoCharacters = single("Review changes").width - single("twelve chars").width;
+    expect(twoCharacters).toBeGreaterThan(0);
+    // Twelve characters take six times that, and the box leaves room beside them.
+    expect(single("twelve chars").width).toBeGreaterThan(6 * twoCharacters);
     expect(single("Review changes").labelLines).toEqual(["Review changes"]);
   });
 
