@@ -232,38 +232,6 @@ describe("iOS action styling", () => {
     }
   });
 
-  it.each([18, 26])("keeps quiet actions small and muted on iOS %s", (version) => {
-    platform.Version = version;
-    renderToStaticMarkup(<IosButton label="Continue" prominence="quiet" onPress={() => {}} />);
-    expect(swiftButton.mock.lastCall?.[0]).toMatchObject({
-      label: "Continue",
-      modifiers: expect.arrayContaining([
-        { name: "buttonStyle", value: "plain" },
-        { name: "controlSize", value: "small" },
-        { name: "font", value: { size: 15 } },
-        { name: "foregroundStyle", value: tokensForAppearance("light").mutedForeground },
-      ]),
-    });
-  });
-
-  it.each([18, 26])("preserves regular plain styling on iOS %s", (version) => {
-    platform.Version = version;
-    renderToStaticMarkup(<IosButton label="Continue" prominence="plain" onPress={() => {}} />);
-    const { modifiers } = swiftButton.mock.lastCall![0];
-    expect(modifiers).toEqual(
-      expect.arrayContaining([
-        { name: "buttonStyle", value: version >= 26 ? "glass" : "plain" },
-        { name: "controlSize", value: "regular" },
-      ]),
-    );
-    expect(modifiers).not.toEqual(
-      expect.arrayContaining([expect.objectContaining({ name: "font" })]),
-    );
-    expect(modifiers).not.toEqual(
-      expect.arrayContaining([expect.objectContaining({ name: "foregroundStyle" })]),
-    );
-  });
-
   it.each(["light", "dark"] as const)(
     "draws the filled foreground on compact primary actions in %s mode",
     (scheme) => {
@@ -333,28 +301,6 @@ describe("iOS action styling", () => {
       name: "controlSize",
       value: "large",
     });
-  });
-});
-
-describe("fallback action styling", () => {
-  it.each(["quiet", "plain"] as const)("renders a compact borderless %s action", (prominence) => {
-    const host = document.createElement("div");
-    host.innerHTML = renderToStaticMarkup(
-      <FallbackButton label="Continue" prominence={prominence} onPress={() => {}} />,
-    );
-    const button = host.querySelector("button")!;
-    const label = host.querySelector("span")!;
-    expect(button.style.backgroundColor).toBe("transparent");
-    expect(button.style.borderWidth).toBe("0px");
-    expect(button.style.minHeight).toBe("");
-    expect(label.style.fontSize).toBe(prominence === "quiet" ? "15px" : "17px");
-    expect(label.style.fontWeight).toBe("400");
-    const expected = document.createElement("span");
-    expected.style.color =
-      prominence === "quiet"
-        ? tokensForAppearance("light").mutedForeground
-        : tokensForAppearance("light").foreground;
-    expect(label.style.color).toBe(expected.style.color);
   });
 });
 

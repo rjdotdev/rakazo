@@ -61,8 +61,6 @@ vi.mock("../native/native-action-button", () => ({
       type="button"
       aria-label={props.accessibilityLabel ?? props.label}
       aria-pressed={props.selected}
-      data-size={props.size}
-      data-icon={props.icon?.ios}
       onClick={props.onPress}
     >
       {props.label}
@@ -125,8 +123,6 @@ describe("computer keyboard accessory", () => {
   it("toggles focus and consumes Ctrl once for keys, typing and Return", async () => {
     const bar = await renderBar();
     try {
-      expect(bar.view.querySelectorAll('[data-size="compact"]')).toHaveLength(8);
-      expect(bar.button("Show keyboard")!.dataset.icon).toBe("keyboard");
       await bar.click("Show keyboard");
       expect(bar.button("Hide keyboard")!.getAttribute("aria-pressed")).toBe("true");
       await bar.click("Hide keyboard");

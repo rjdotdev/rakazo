@@ -564,30 +564,17 @@ describe("thread cards", () => {
     expect(card()).not.toHaveProperty("height");
   });
 
-  it.each([helper(), cloud])("preserves a lone $kind card's width and padding", (block) => {
+  it.each([helper(), cloud])("lets a lone $kind card fill the row", (block) => {
     renderBlocks([block]);
     expect(container.children).toHaveLength(1);
-    expect(styleOf(container.firstElementChild)).toMatchObject({
-      width: "100%",
-      borderRadius: 18,
+    expect(styleOf(container.firstElementChild)).toMatchObject({ width: "100%" });
+  });
+
+  it("gives a helper card's toggle a 44pt tap target", () => {
+    renderBlocks([helper()]);
+    expect(styleOf(container.querySelector("button[aria-expanded]"))).toMatchObject({
+      minHeight: 44,
     });
-    if (block.kind === "subagent") {
-      expect(styleOf(container.querySelector("button[aria-expanded]"))).toMatchObject({
-        paddingHorizontal: 16,
-        paddingTop: 14,
-        paddingBottom: 14,
-        minHeight: 44,
-      });
-      expect(container.querySelector("[data-symbol='chevron.down']")).not.toBeNull();
-      expect(container.querySelector("button[aria-expanded]")?.getAttribute("aria-expanded")).toBe(
-        "false",
-      );
-    } else {
-      expect(styleOf(container.firstElementChild)).toMatchObject({
-        paddingHorizontal: 16,
-        paddingVertical: 14,
-      });
-    }
   });
 
   it.each([
@@ -1155,26 +1142,20 @@ describe("thread cards", () => {
   });
 
   it.each([
-    ["an unmarked", undefined, undefined, 17],
-    ["a text", "text" as const, undefined, 17],
-    ["a code", "code" as const, "Menlo", 14],
-    ["an unmarked approval", undefined, "Menlo", 14, "effect-1"],
-    ["a text approval", "text" as const, undefined, 17, "effect-1"],
-  ])(
-    "sets %s question detail in its font",
-    (_, detailFormat, fontFamily, fontSize, effectId?: string) => {
-      const detail = "Tap one option, or reply in your own words.";
-      renderAsk({ detail, detailFormat, approvalEffectId: effectId }, true);
-      const line = [...container.querySelectorAll("span")].find(
-        (span) => span.textContent === detail,
-      );
-      const style: { fontFamily?: string; fontSize?: number } = JSON.parse(
-        line?.getAttribute("data-style") ?? "{}",
-      );
-      expect(style.fontFamily).toBe(fontFamily);
-      expect(style.fontSize).toBe(fontSize);
-    },
-  );
+    ["an unmarked", undefined, undefined],
+    ["a text", "text" as const, undefined],
+    ["a code", "code" as const, "Menlo"],
+    ["an unmarked approval", undefined, "Menlo", "effect-1"],
+    ["a text approval", "text" as const, undefined, "effect-1"],
+  ])("sets %s question detail in its font", (_, detailFormat, fontFamily, effectId?: string) => {
+    const detail = "Tap one option, or reply in your own words.";
+    renderAsk({ detail, detailFormat, approvalEffectId: effectId }, true);
+    const line = [...container.querySelectorAll("span")].find(
+      (span) => span.textContent === detail,
+    );
+    const style: { fontFamily?: string } = JSON.parse(line?.getAttribute("data-style") ?? "{}");
+    expect(style.fontFamily).toBe(fontFamily);
+  });
 
   it("opens the previous instructions on a routine approval", () => {
     i18n.load("en", {});

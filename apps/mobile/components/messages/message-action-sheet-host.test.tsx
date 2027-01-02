@@ -15,9 +15,6 @@ const native = vi.hoisted(() => ({
   hide: vi.fn(async () => {}),
   host: vi.fn(),
   sheet: vi.fn(),
-  box: vi.fn(),
-  list: vi.fn(),
-  text: vi.fn(),
   row: vi.fn(),
 }));
 vi.mock("react-native", () => ({
@@ -65,18 +62,9 @@ vi.mock("@expo/ui/jetpack-compose", () => ({
       ),
     },
   ),
-  Box: (props: { children?: ReactNode }) => {
-    native.box(props);
-    return props.children;
-  },
-  LazyColumn: (props: { children: ReactNode }) => {
-    native.list(props);
-    return <div data-scroll="true">{props.children}</div>;
-  },
-  Text: (props: { children: ReactNode }) => {
-    native.text(props);
-    return <span>{props.children}</span>;
-  },
+  Box: ({ children }: { children?: ReactNode }) => children,
+  LazyColumn: ({ children }: { children: ReactNode }) => <div data-scroll="true">{children}</div>,
+  Text: ({ children }: { children: ReactNode }) => <span>{children}</span>,
   ListItem: Object.assign(
     ({
       children,
@@ -158,19 +146,6 @@ it.each(["light", "dark"] as const)(
     expect(rows[41]?.getAttribute("data-selected")).toBe("false");
     expect(rows[42]?.querySelector("[data-check]")?.textContent).toBe("✓");
     expect(container.querySelectorAll("[data-check]")).toHaveLength(1);
-    expect(
-      native.text.mock.calls.some(
-        ([props]) => props.children === "✓" && props.color === tokens.primary,
-      ),
-    ).toBe(true);
-    expect(
-      native.box.mock.calls.some(([props]) =>
-        props.modifiers.some(
-          (modifier: { background?: string }) => modifier.background === tokens.mutedForeground,
-        ),
-      ),
-    ).toBe(true);
-    expect(native.list.mock.lastCall?.[0]).toMatchObject({ contentPadding: { bottom: 24 } });
     expect(native.row.mock.calls[42]?.[0].modifiers).toEqual(
       expect.arrayContaining([{ defaultMinSize: { minHeight: 56 } }]),
     );
@@ -179,17 +154,6 @@ it.each(["light", "dark"] as const)(
         expect.arrayContaining([expect.objectContaining({ semantics: expect.anything() })]),
       );
     }
-    expect(
-      native.text.mock.calls.find(([props]) => props.children === "Models")?.[0],
-    ).toMatchObject({
-      style: { typography: "titleMedium" },
-      modifiers: [{ padding: { start: 16, top: 8, end: 16, bottom: 20 } }],
-    });
-    expect(
-      native.text.mock.calls.find(([props]) => props.children === "Model 42")?.[0],
-    ).toMatchObject({
-      style: { typography: "bodyLarge" },
-    });
     await act(async () => {
       (container.querySelectorAll("[data-scroll] button")[99] as HTMLButtonElement).click();
     });

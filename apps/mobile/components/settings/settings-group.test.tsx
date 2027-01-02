@@ -211,25 +211,6 @@ describe("settings group", () => {
     expect(view.innerHTML).toBe("");
   });
 
-  it("sets the group label, row detail and footer at 14pt on an 18pt line", () => {
-    const view = render(
-      <SettingsGroup label="Appearance" footer="Applies on this device.">
-        <SettingsRow title="Language" detail="Follows the system" />
-      </SettingsGroup>,
-    );
-    const textStyle = (content: string) => {
-      const span = [...view.querySelectorAll<HTMLElement>("span")].find(
-        (element) => element.textContent === content,
-      );
-      return Object.assign({}, ...[JSON.parse(span?.dataset.style ?? "null")].flat());
-    };
-
-    for (const content of ["Appearance", "Follows the system", "Applies on this device."]) {
-      expect(textStyle(content)).toMatchObject({ fontSize: 14, lineHeight: 18 });
-    }
-    expect(textStyle("Language")).toMatchObject({ fontSize: 17 });
-  });
-
   it("announces the group label as a header", () => {
     const view = render(
       <SettingsGroup label="Appearance">

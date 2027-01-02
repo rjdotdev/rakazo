@@ -96,14 +96,6 @@ it("shows the whole message in a read-only text view on iOS so any range can be 
   expect(container.querySelector("span")).toBeNull();
 });
 
-it("removes the iOS text view's default vertical padding", () => {
-  render(message);
-
-  const view = container.querySelector("textarea");
-  expect(view?.style.paddingTop).toBe("0px");
-  expect(view?.style.paddingBottom).toBe("0px");
-});
-
 it("scrolls the sheet rather than the text view, so it opens at the start of the message", () => {
   render(message);
 

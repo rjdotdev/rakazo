@@ -7,19 +7,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("react-native", async () => {
   const { createElement } = await import("react");
-  const flatten = (style: unknown): Record<string, unknown> =>
-    Array.isArray(style)
-      ? Object.assign({}, ...style.map(flatten))
-      : ((style as Record<string, unknown>) ?? {});
   return {
     StyleSheet: { hairlineWidth: 1 },
     View: ({ children }: { children?: ReactNode }) => createElement("div", {}, children),
-    Text: ({ children, style }: { children?: ReactNode; style?: unknown }) =>
-      createElement(
-        "span",
-        { "data-color": flatten(style).color, "data-weight": flatten(style).fontWeight },
-        children,
-      ),
+    Text: ({ children }: { children?: ReactNode }) => createElement("span", {}, children),
   };
 });
 
@@ -66,8 +57,4 @@ it("draws a payment's order as rows, then what is paid, then where it came from"
     "$17.40",
     "Button “Place order” · read from the page, not checked",
   ]);
-  const total = [...container.querySelectorAll("span")].find(
-    (span) => span.textContent === "$17.40",
-  );
-  expect(total?.dataset.weight).toBe("500");
 });

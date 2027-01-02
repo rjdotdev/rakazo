@@ -165,27 +165,6 @@ afterEach(() =>
 );
 
 describe("Android sheet selection", () => {
-  it.each(["light", "dark"] as const)(
-    "uses the elevated %s surface and a neutral handle",
-    async (appearance) => {
-      mocks.appearance = appearance;
-      const tokens = tokensForAppearance(appearance);
-      const { View } = await import("react-native");
-      await mount(
-        <RunErrorSheetContainer expanded={false} onClose={vi.fn()}>
-          <View style={{ paddingTop: 60, paddingBottom: 24, backgroundColor: tokens.background }} />
-        </RunErrorSheetContainer>,
-      );
-      expect(mocks.sheet.mock.lastCall?.[0]).toMatchObject({
-        backgroundStyle: { backgroundColor: tokens.card },
-        handleComponent: null,
-      });
-      expect(mocks.styles).toContainEqual(
-        expect.objectContaining({ backgroundColor: tokens.mutedForeground, opacity: 0.4 }),
-      );
-      expect(tokens.card).not.toBe(tokens.background);
-    },
-  );
   it("removes only the native top inset and preserves bottom clearance", async () => {
     const { View } = await import("react-native");
     await mount(

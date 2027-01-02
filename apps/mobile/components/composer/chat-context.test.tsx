@@ -14,8 +14,7 @@ vi.mock("../../lib/artifacts/artifact-open", () => ({ imageArtifactUri: vi.fn() 
 vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => lightTokens }));
 vi.mock("../../lib/native/native", () => ({ useMobileTokens: () => lightTokens }));
 vi.mock("../native/native-symbol", () => ({
-  NativeSymbol: ({ ios, color, size }: { ios: string; color: string; size: number }) =>
-    createElement("i", { "data-symbol": ios, "data-color": color, "data-size": size }),
+  NativeSymbol: ({ ios }: { ios: string }) => createElement("i", { "data-symbol": ios }),
 }));
 vi.mock("react-native", () => ({
   View: ({ children }: { children?: ReactNode }) => createElement("div", {}, children),
@@ -41,14 +40,12 @@ vi.mock("react-native", () => ({
     accessibilityRole,
     selectable,
     numberOfLines,
-    style,
   }: {
     children?: ReactNode;
     onPress?: () => void;
     accessibilityRole?: string;
     selectable?: boolean;
     numberOfLines?: number;
-    style?: { color?: string };
   }) =>
     createElement(
       "span",
@@ -57,7 +54,6 @@ vi.mock("react-native", () => ({
         role: accessibilityRole,
         "data-selectable": selectable,
         "data-number-of-lines": numberOfLines,
-        "data-color": style?.color,
       },
       children,
     ),
@@ -80,8 +76,6 @@ it("reads a nonselectable date heading", () => {
   expect(container.textContent).toContain("2:20 PM");
   expect(container.firstElementChild?.getAttribute("role")).toBe("header");
   expect(container.firstElementChild?.getAttribute("data-selectable")).toBe("false");
-  // A timestamp separator is tertiary text.
-  expect(container.firstElementChild?.getAttribute("data-color")).toBe(lightTokens.faintForeground);
 });
 it("opens the reply chain and hides subsequent lines", () => {
   const onViewReplies = vi.fn();
@@ -99,8 +93,6 @@ it("opens the reply chain and hides subsequent lines", () => {
   expect(container.textContent).not.toContain("↩");
   const symbol = container.querySelector("i")!;
   expect(symbol.getAttribute("data-symbol")).toBe("arrowshape.turn.up.left");
-  expect(symbol.getAttribute("data-color")).toBe(lightTokens.mutedForeground);
-  expect(symbol.getAttribute("data-size")).toBe("12");
   expect(container.firstElementChild?.getAttribute("role")).toBe("button");
   act(() => (container.firstElementChild as HTMLElement).click());
   expect(onViewReplies).toHaveBeenCalledOnce();

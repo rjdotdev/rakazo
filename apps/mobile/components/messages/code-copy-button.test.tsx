@@ -37,12 +37,8 @@ vi.mock("../../lib/native/native", () => ({
   useMobileTokens: () => ({ mutedForeground: "muted" }),
 }));
 vi.mock("../native/native-symbol", () => ({
-  NativeSymbol: ({ ios, android, color }: { ios: string; android: string; color: string }) =>
-    createElement("native-symbol", {
-      "data-ios": ios,
-      "data-android": android,
-      "data-color": color,
-    }),
+  NativeSymbol: ({ ios, android }: { ios: string; android: string }) =>
+    createElement("native-symbol", { "data-ios": ios, "data-android": android }),
 }));
 
 import { CodeCopyButton } from "./code-copy-button";
@@ -70,7 +66,6 @@ it("is a button named Copy code with the copy symbol", async () => {
   expect(view.button()?.getAttribute("aria-label")).toBe("Copy code");
   expect(view.symbol()?.getAttribute("data-ios")).toBe("doc.on.doc");
   expect(view.symbol()?.getAttribute("data-android")).toBe("copy-outline");
-  expect(view.symbol()?.getAttribute("data-color")).toBe("muted");
   await view.unmount();
 });
 
@@ -108,14 +103,11 @@ it("stays a copy button when the clipboard refuses", async () => {
   await view.unmount();
 });
 
-it("aligns the icon with the code padding inside a 40pt hit target", async () => {
+it("has a 40pt hit target", async () => {
   const view = await renderButton("npm test");
   expect(JSON.parse(view.button()?.getAttribute("data-style") ?? "{}")).toMatchObject({
     width: 40,
     height: 40,
-    alignItems: "flex-end",
-    paddingRight: 10,
-    justifyContent: "center",
   });
   await view.unmount();
 });

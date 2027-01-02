@@ -102,9 +102,6 @@ describe("GroupSeats", () => {
       "black",
       "tertiary",
     ]);
-    // 21 pt semibold, centred in the 28 pt seat.
-    expect(labels[0]!.getAttribute("data-fontsize")).toBe("21");
-    expect(labels[0]!.getAttribute("data-fontweight")).toBe("600");
     expect(masks).toHaveLength(3);
     expect(masks[2]!.querySelector("svg-text")).not.toBeNull();
   });

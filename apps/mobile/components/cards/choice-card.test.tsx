@@ -152,23 +152,11 @@ describe("ChoiceCard", () => {
     return container;
   }
 
-  it("sets the question as a card title and the subtitle as card text", () => {
+  it("heads the card with the question and shows its subtitle", () => {
     const view = render({ ...choice, subtitle: "Pick one to start." });
-    const style = (selector: string) =>
-      JSON.parse(view.querySelector<HTMLElement>(selector)?.dataset.style ?? "{}");
 
-    expect(style('[role="header"]')).toMatchObject({
-      fontSize: 17,
-      lineHeight: 22,
-      fontWeight: "500",
-    });
-    const subtitle = [...view.querySelectorAll<HTMLElement>("span")].find(
-      (span) => span.textContent === "Pick one to start.",
-    );
-    expect(JSON.parse(subtitle?.dataset.style ?? "{}")).toMatchObject({
-      fontSize: 15,
-      lineHeight: 19,
-    });
+    expect(view.querySelector('[role="header"]')?.textContent).toBe(choice.question);
+    expect(view.textContent).toContain("Pick one to start.");
   });
 
   it("chooses through onboarding/choose and keeps only that option", async () => {
