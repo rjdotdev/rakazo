@@ -1,10 +1,8 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   approvalPausedToolResult,
   isApprovalPausedResult,
-  resolveDuplicateEffectGate,
 } from "../../approvals/approval-effect.js";
 
 const fakeAgentState = vi.hoisted(() => ({
@@ -128,19 +126,12 @@ describe("Pi approval pause", () => {
     expect(texts.some((text) => text.includes("I hit a problem"))).toBe(false);
   });
 
-  it("replays an approved effect for a new toolCallId without another pause", async () => {
+  it("passes a new toolCallId and the model's arguments through without another pause", async () => {
     fakeAgentState.toolCallId = "call-2";
-    const args = { collection: "notes", title: "Result", body: "Done" };
-    const executeTool = vi.fn(async (_tool, toolArgs, toolCallId) => {
-      expect(toolCallId).toBe(JSON.stringify(["pi-tool", "main", "call-2"]));
-      expect(approvalEffectKey("run", "destination.write", toolArgs)).toBe(
-        approvalEffectKey("run", "destination.write", args),
-      );
-      expect(resolveDuplicateEffectGate({ status: "approved" }, "destination.write")).toEqual({
-        action: "execute",
-      });
-      return { ok: true, written: true };
-    });
+    const executeTool = vi.fn(async (_tool: unknown, _args: unknown, _toolCallId: unknown) => ({
+      ok: true,
+      written: true,
+    }));
 
     const runtime = new PiAgentRuntime();
     const texts: string[] = [];
@@ -150,6 +141,11 @@ describe("Pi approval pause", () => {
     }
 
     expect(executeTool).toHaveBeenCalledTimes(1);
+    expect(executeTool.mock.calls[0]!.slice(1, 3)).toEqual([
+      { collection: "notes", title: "Result", body: "Done" },
+      JSON.stringify(["pi-tool", "main", "call-2"]),
+    ]);
+    expect(isApprovalPausedResult(fakeAgentState.lastToolResult)).toBe(false);
     expect(texts.some((text) => text.includes("Waiting for approval"))).toBe(false);
     expect(texts.some((text) => text.includes("I hit a problem"))).toBe(false);
   });

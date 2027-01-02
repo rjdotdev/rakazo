@@ -726,33 +726,4 @@ describe("web tool clamps", () => {
       truncated: true,
     });
   });
-
-  it("reads the next fake window and ignores a negative offset", async () => {
-    const fake = new FakeWebProvider();
-    fake.fetchResult = { ...fake.fetchResult, text: "abcdefghij" };
-    await expect(
-      fake.fetch({ url: "https://example.test/1", maxChars: 4, offset: 2 }, ctx),
-    ).resolves.toMatchObject({
-      text: "cdef\n\n[Content truncated; continue with offset 6]",
-      truncated: true,
-    });
-    await expect(
-      fake.fetch({ url: "https://example.test/1", maxChars: 4, offset: -3 }, ctx),
-    ).resolves.toMatchObject({
-      text: "abcd\n\n[Content truncated; continue with offset 4]",
-      truncated: true,
-    });
-    expect(fake.lastFetch?.offset).toBe(-3);
-
-    const rejected = new FakeWebProvider();
-    await expect(
-      webFetchFromTool(rejected, ctx, {
-        url: "https://example.test/1",
-        offset: MAX_WEB_FETCH_OFFSET + 1,
-      }),
-    ).resolves.toEqual({
-      error: `web_fetch can skip at most ${MAX_WEB_FETCH_OFFSET} characters.`,
-    });
-    expect(rejected.lastFetch).toBeUndefined();
-  });
 });

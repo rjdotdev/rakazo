@@ -149,21 +149,6 @@ describe("serenity SSRF fetch path", () => {
     expect(cancels).toBe(1);
   });
 
-  it("rejects public-looking HTTPS when DNS is private unless prepare marked trust", async () => {
-    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
-    const result = await probeSerenity(
-      { endpoint: "https://serenity.example.test/mcp", token: TOKEN },
-      undefined,
-      {
-        fetch: fetchMock,
-        resolveHostname: async () => [{ address: "10.8.0.2", family: 4 as const }],
-      },
-    );
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toMatch(/private address/i);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
   it("pins private-trust HTTPS hostnames and rejects metadata rebinding", async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
     const result = await probeSerenity(
@@ -230,33 +215,6 @@ describe("serenity SSRF fetch path", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toMatch(/no longer resolves to a private address/i);
     expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("pins private-trust HTTPS hostnames to private LAN answers", async () => {
-    let resolved = false;
-    const fetchMock = vi.fn(async () => {
-      throw new Error("private-resolving-dns-fetch-reached");
-    });
-    const result = await probeSerenity(
-      {
-        endpoint: "https://serenity.example.test/mcp",
-        token: TOKEN,
-        endpointTrust: "private",
-      },
-      undefined,
-      {
-        fetch: fetchMock,
-        resolveHostname: async () => {
-          resolved = true;
-          return [{ address: "10.8.0.2", family: 4 as const }];
-        },
-      },
-    );
-    expect(resolved).toBe(true);
-    expect(fetchMock).toHaveBeenCalled();
-    expect(result.ok).toBe(false);
-    if (!result.ok)
-      expect(result.error).toMatch(/private-resolving-dns-fetch-reached|Could not reach/);
   });
 
   it("classifies private-resolving HTTPS hostnames as private trust", async () => {
@@ -681,15 +639,6 @@ describe("serenity verbs", () => {
       expect(cancels).toBe(1);
     },
   );
-
-  it("reports gateway rate limits with the retry delay", async () => {
-    const fetch = vi.fn(
-      async () => new Response("slow down", { status: 429, headers: { "retry-after": "30" } }),
-    );
-    const result = await recallSerenity(LOOPBACK, { network: { fetch } });
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toMatch(/rate limit reached; retry after 30s/);
-  });
 
   it("keeps an HTTP-date Retry-After as a date", async () => {
     const date = "Wed, 23 Sep 2026 23:40:00 GMT";

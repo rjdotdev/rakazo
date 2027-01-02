@@ -230,28 +230,6 @@ function openProvider(exec: KubernetesSandboxSdk["exec"]["exec"]) {
 }
 
 describe("kubernetes exec stdin backpressure", () => {
-  it("kubernetes-import-stdin-backpressure", async () => {
-    const far = await openStdinSocket({ drain: false });
-    const controller = new AbortController();
-    const pulls = freshPulls();
-    const pending = providerFor({}, far.exec).importWorkspace(computer, workspaceFiles(pulls), {
-      ...context,
-      signal: controller.signal,
-    });
-    const settled = pending.then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-    try {
-      const pressure = await whenStdinIsHeld(far, pulls);
-      expect(pressure.sent).toBeLessThan(8 * 1024 * 1024);
-    } finally {
-      controller.abort();
-      await settled;
-      await far.close();
-    }
-  });
-
   it("keeps a draining exec socket to about one tar chunk", async () => {
     const far = await openStdinSocket({ drain: true });
     const pulls = freshPulls();

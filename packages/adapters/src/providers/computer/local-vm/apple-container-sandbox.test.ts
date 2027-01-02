@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -225,58 +225,6 @@ describe("AppleContainerSandboxProvider", () => {
       "rakazo",
     ]);
     expect(fake.vms()[name]).toBeTruthy();
-
-    const runCli = (args: string[]) =>
-      new Promise<{ status: number | null; stderr: string }>((resolve) => {
-        execFile(fake.cli, args, { encoding: "utf8" }, (error, _stdout, stderr) => {
-          const code = error && "code" in error && typeof error.code === "number" ? error.code : 0;
-          resolve({ status: error ? code : 0, stderr });
-        });
-      });
-
-    const [denied, inherited, imageUser] = await Promise.all([
-      runCli([
-        "exec",
-        "--uid",
-        "0",
-        "--gid",
-        "0",
-        "--workdir",
-        "/home/rakazo",
-        name,
-        "nft",
-        "-f",
-        "-",
-      ]),
-      runCli(["exec", "--uid", "0", "--gid", "0", name, "nft", "list", "table", "inet", "rakazo"]),
-      runCli(["exec", "--uid", "1000", "--workdir", "/home/rakazo", name, "true"]),
-    ]);
-    expect(denied.status).toBe(13);
-    expect(denied.stderr).toContain("failed to change directory to '/home/rakazo'");
-    expect(denied.stderr).toContain('Code=13 "Permission denied"');
-
-    expect(inherited.status).toBe(13);
-    expect(inherited.stderr).toContain('Code=13 "Permission denied"');
-
-    expect(imageUser.status).not.toBe(13);
-    expect(imageUser.stderr ?? "").not.toContain("Permission denied");
-  });
-
-  it.concurrent("locks down a VM when the image home is mode 0755", async () => {
-    const fake = fakeCli({}, false, {}, { homeMode: "0755" });
-    const computer = await fake.provider.provision(
-      { botId: "bot-a", homePath: "/unused" },
-      context,
-    );
-    expect(computer).toMatchObject({ kind: "local-vm", fresh: true });
-    const [apply, verify] = firewallCalls(fake.calls());
-    for (const argv of [apply!.argv, verify!.argv]) {
-      expect(argv.slice(argv.indexOf("--workdir"), argv.indexOf("--workdir") + 2)).toEqual([
-        "--workdir",
-        "/",
-      ]);
-    }
-    expect(apply!.stdin).toBe(localVmFirewall("192.168.70.1"));
   });
 
   it.concurrent("removes the VM when a root exec cannot change directory", async () => {

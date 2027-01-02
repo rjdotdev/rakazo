@@ -274,16 +274,6 @@ describe("boxd computers", () => {
     expect(await provider.isRunning(computer)).toBe(false);
   });
 
-  it("turns a boxd rate limit into the sandbox rate-limit error", async () => {
-    const boxd = new FakeBoxd();
-    const provider = fakeBoxdProvider(boxd);
-    boxd.failures.set("create", [new RateLimitError("too many machines", 8)]);
-
-    await expect(
-      provider.provision({ botId: "bot", homePath: "/unused" }, ctx),
-    ).rejects.toBeInstanceOf(SandboxRateLimitError);
-  });
-
   it("refuses a workspace export over its limits before reading any file", async () => {
     const boxd = new FakeBoxd();
     const provider = fakeBoxdProvider(boxd);

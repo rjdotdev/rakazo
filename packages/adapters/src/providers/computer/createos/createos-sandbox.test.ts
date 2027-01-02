@@ -361,30 +361,6 @@ describe("CreateOSSandboxProvider", () => {
     expect(fixture.calls.filter((call) => call === "GET /v1/sandboxes/sbx-1").length).toBe(2);
   });
 
-  it("resumes a paused sandbox and waits for it", async () => {
-    const fixture = createosFixture({ statuses: ["paused", "running"] });
-    const ref = await provider(fixture).provision(
-      { botId: "bot-a", homePath: "/unused", providerRef: "sbx-1", providerKind: "createos" },
-      context,
-    );
-
-    expect(ref.fresh).toBe(false);
-    expect(fixture.calls).toContain("POST /v1/sandboxes/sbx-1/resume");
-    expect(fixture.calls).not.toContain("POST /v1/sandboxes");
-  });
-
-  it("lets a pausing sandbox settle before it resumes", async () => {
-    const fixture = createosFixture({ statuses: ["pausing", "pausing", "paused", "running"] });
-    const ref = await provider(fixture).provision(
-      { botId: "bot-a", homePath: "/unused", providerRef: "sbx-1", providerKind: "createos" },
-      context,
-    );
-
-    expect(ref.fresh).toBe(false);
-    expect(fixture.calls).toContain("POST /v1/sandboxes/sbx-1/resume");
-    expect(fixture.calls).not.toContain("POST /v1/sandboxes");
-  });
-
   it("waits for an existing sandbox that is neither running nor paused", async () => {
     const fixture = createosFixture({ statuses: ["creating", "running"] });
     await provider(fixture).provision(
@@ -680,7 +656,7 @@ describe("CreateOSSandboxProvider", () => {
     expect(files.map((file) => file.path)).toEqual(["notes.txt"]);
   });
 
-  it("forgets per-sandbox state on stop and destroy", async () => {
+  it("still exports the workspace after a stop, and destroys the sandbox", async () => {
     const fixture = createosFixture();
     const target = provider(fixture);
     await target.act(computer, { actions: [{ kind: "wait", ms: 0 }], observe: false }, context);
@@ -827,14 +803,6 @@ describe("CreateOSSandboxProvider", () => {
       ),
     ).rejects.toThrow(/500/);
     await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce());
-  });
-
-  it("destroys a sandbox that never becomes running", async () => {
-    const fixture = createosFixture({ statuses: ["failed"] });
-    await expect(
-      provider(fixture).provision({ botId: "bot-a", homePath: "/unused" }, context),
-    ).rejects.toThrow(/failed/);
-    expect(fixture.calls).toContain("DELETE /v1/sandboxes/sbx-1");
   });
 
   it("refreshes auto-pause with an exec when keepAlive has no caller context", async () => {

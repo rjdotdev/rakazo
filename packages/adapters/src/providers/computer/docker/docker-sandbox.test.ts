@@ -1511,11 +1511,13 @@ describe("Docker sandbox stopped containers", () => {
     it.each([
       [{ maxBytes: 11, maxFiles: 3 }, "bytes"],
       [{ maxBytes: 12, maxFiles: 2 }, "files"],
-    ])("refuses a home over %o from the listing, before reading a file", async (limits) => {
+    ])("refuses a home over %o from the listing, before reading a file", async (limits, limit) => {
       const fetch = stubSupervisor();
       const provider = new DockerSandboxProvider("http://supervisor.test", "test-token");
       const exported = provider.exportWorkspace(computer, context, limits)[Symbol.asyncIterator]();
-      await expect(exported.next()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+      const error = await exported.next().catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(WorkspaceTooLargeError);
+      expect(error).toMatchObject({ limit });
       expect(reads(fetch)).toBe(0);
     });
   });

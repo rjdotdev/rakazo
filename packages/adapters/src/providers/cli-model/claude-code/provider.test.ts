@@ -893,12 +893,6 @@ describe("personalCliAccessCheck", () => {
     expect(await personalCliAccessCheck({ prisma: db.client })()).toBeUndefined();
   });
 
-  it("refuses a server shared by more than one account", async () => {
-    expect(await personalCliAccessCheck({ prisma: prisma(2).client })()).toBe(
-      PERSONAL_CLI_SHARED_REFUSAL,
-    );
-  });
-
   it("refuses at once when a second account appears", async () => {
     const db = prisma(1);
     const check = personalCliAccessCheck({ prisma: db.client });

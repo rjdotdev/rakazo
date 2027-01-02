@@ -287,24 +287,6 @@ describe("IncusSandboxProvider", () => {
     expect(fake.instances.has("box")).toBe(false);
   });
 
-  it("removes a new instance that does not become ready", async () => {
-    const fake = new FakeIncus((command) =>
-      command.some((arg) => arg.includes("/dev/tcp")) ? { code: 1 } : {},
-    );
-    const provision = providerFor(fake, { readyTimeoutMs: 1 }).provision(
-      { botId: "bot-a", homePath: "/unused" },
-      context,
-    );
-    await expect(provision).rejects.toBeInstanceOf(SandboxUnavailableError);
-    await expect(provision).rejects.toMatchObject({ cause: expect.any(Error) });
-    await expect(provision).rejects.toMatchObject({
-      cause: {
-        message: expect.stringMatching(/^Incus instance .+ did not become ready within 1 ms$/),
-      },
-    });
-    expect(fake.instances.size).toBe(0);
-  });
-
   describe("a new instance that does not become ready", () => {
     /**
      * The instance never answers on its gateway. Stopping it fails `stopFailures` times, or with

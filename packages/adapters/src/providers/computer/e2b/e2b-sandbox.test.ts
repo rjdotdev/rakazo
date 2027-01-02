@@ -499,9 +499,11 @@ describe("E2B computer backend", () => {
       fresh: false,
     };
 
-    await expect(provider.connectScreen(computer, { view: "stream" }, context)).rejects.toThrow(
-      Error,
-    );
+    const error = await provider
+      .connectScreen(computer, { view: "stream" }, context)
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect(isSandboxGoneError(error)).toBe(false);
   });
 
   it("prepares a reused computer idempotently", async () => {

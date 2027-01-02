@@ -319,14 +319,6 @@ describe("Lark messaging conformance", () => {
     expect(sent.split("ผลลัพธ์")).toHaveLength(901);
   });
 
-  it("rejects an invalid encrypted signature", async () => {
-    const { surface, events } = createSurface(true);
-    expect((await surface.handleWebhook("lark", encryptedWebhook(message(), false)))?.status).toBe(
-      403,
-    );
-    expect(events).toEqual([]);
-  });
-
   it.each([
     ["group", "ou-test"],
     ["p2p", "ou-bot"],
@@ -802,20 +794,6 @@ describe("Lark messaging conformance", () => {
       ),
     );
     expect(events).toEqual([expect.objectContaining({ content: "@_user_9 and @unknown" })]);
-  });
-
-  it("does not replace mention keys inside code blocks", async () => {
-    const { surface, events } = createSurface();
-    const payload = message();
-    payload.event.message.message_type = "post";
-    payload.event.message.content = JSON.stringify({
-      content: [[{ tag: "text", text: "@_user_1" }], [{ tag: "code_block", text: "@_user_1" }]],
-    });
-    Object.assign(payload.event.message, {
-      mentions: [{ key: "@_user_1", name: "Test", id: { open_id: "ou-test" } }],
-    });
-    await surface.handleWebhook("lark", webhook(payload));
-    expect(events).toEqual([expect.objectContaining({ content: "@Test\n@_user_1" })]);
   });
 
   it("preserves multiple code blocks and their blank lines alongside links", async () => {

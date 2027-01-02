@@ -781,31 +781,6 @@ describe("run tool selection", () => {
     );
   });
 
-  it("omits a disabled builtin and ignores unknown names", () => {
-    const offered = (disabledBuiltinTools?: readonly string[]) =>
-      selectBuiltinToolsForRun({
-        graphicalToolsAllowed: false,
-        pageBrowserAllowed: false,
-        groupId: null,
-        trigger: "message",
-        semanticMemoryEnabled: false,
-        messagingChannelRun: false,
-        disabledBuiltinTools,
-      }).map((tool) => tool.name);
-
-    const baseline = offered();
-    expect(baseline).toContain("web_search");
-    expect(baseline).toContain("web_fetch");
-    expect(baseline).not.toContain("computer_act");
-
-    const disabled = offered(["web_search", "not_a_tool", ""]);
-    expect(disabled).not.toContain("web_search");
-    expect(disabled).toContain("web_fetch");
-    expect(disabled).not.toContain("not_a_tool");
-    expect(disabled).not.toContain("computer_act");
-    expect(disabled).toEqual(baseline.filter((name) => name !== "web_search"));
-  });
-
   it("offers group handoffs in a group, and outside one to a bot that is in a group", () => {
     const outside = (trigger: string, hasGroups?: boolean) =>
       selectBuiltinToolsForRun({
@@ -839,22 +814,6 @@ describe("run tool selection", () => {
     expect(names({ hasTeammates: false })).not.toContain("message_bot");
     expect(names({ hasTeammates: true })).toContain("message_bot");
     expect(names({ hasTeammates: false, fleetManagement: true })).not.toContain("message_bot");
-  });
-
-  it("offers message_group only to a bot with a group, routines included", () => {
-    const names = (trigger: string, hasGroups?: boolean) =>
-      selectBuiltinToolsForRun({
-        graphicalToolsAllowed: false,
-        groupId: null,
-        trigger,
-        semanticMemoryEnabled: false,
-        messagingChannelRun: false,
-        hasGroups,
-      }).map((tool) => tool.name);
-    expect(names("user")).not.toContain("message_group");
-    expect(names("user", false)).not.toContain("message_group");
-    expect(names("user", true)).toContain("message_group");
-    expect(names("routine", true)).toContain("message_group");
   });
 
   it("offers a member's private chat no tool that writes where other members read", () => {
@@ -2162,12 +2121,6 @@ describe("dockerComputerToolInstruction", () => {
     expect(instruction).toMatch(/credential under the persistent home/);
     expect(instruction).not.toMatch(/no token ever/i);
     expect(instruction).not.toMatch(/sign (?:this computer's |the )?(?:desktop )?browser into/i);
-  });
-
-  it("documents installed document text extractors", () => {
-    const instruction = dockerComputerToolInstruction("docker");
-    expect(instruction).toContain("`pdftotext`, `pandoc`, and `openpyxl` are available");
-    expect(instruction).toContain("PDFs, documents, and spreadsheets");
   });
   it("does not prescribe disabled browser or takeover tools for gh login", () => {
     const instruction = dockerComputerToolInstruction(

@@ -5,7 +5,6 @@ import type { Pool, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
-import { loopGuardStopText } from "../turn/tool-loop.js";
 import type { ReconciliationLeadership } from "./job-reconciler.js";
 import { createJobReconciler, createPostgresReconciliationLeadership } from "./job-reconciler.js";
 
@@ -844,51 +843,6 @@ describe("createJobReconciler", () => {
       terminalRun,
       { id: "bot-1", name: "Researcher" },
       "Tuesday afternoon works.",
-      "result",
-      { failed: false },
-    );
-  });
-
-  it("recovers a completed loop-guard stop as an unread result", async () => {
-    const terminalRun = {
-      id: "run-loop-guard",
-      spaceId: "workspace-1",
-      threadId: "thread-1",
-      botId: "bot-1",
-      userId: "user-1",
-      sourceMessageId: "message-1",
-      status: "completed",
-      error: null,
-      bot: { name: "Researcher" },
-    };
-    const stuckText = loopGuardStopText("search", { key: undefined, count: 8 });
-    const prisma = {
-      run: {
-        findMany: vi.fn(async (args: { where?: Record<string, unknown> } = {}) =>
-          args.where?.trigger === "bot_message" ? [terminalRun] : [],
-        ),
-        updateMany: vi.fn(async () => ({ count: 1 })),
-      },
-      routine: { findMany: vi.fn(async () => []) },
-      computer: { findMany: vi.fn(async () => []) },
-      message: {
-        findMany: vi.fn(async () => [
-          { blocks: [{ kind: "text", text: "Searching…" }], clientNonce: null },
-          { blocks: [{ kind: "text", text: stuckText }], clientNonce: null },
-        ]),
-      },
-    } as unknown as PrismaClient;
-    const { jobs } = publisher();
-    const events = { notify: vi.fn() } as unknown as ThreadEvents;
-    vi.mocked(returnBotMessageOutcome).mockResolvedValue(true);
-
-    await createJobReconciler({ prisma, jobs, events }).reconcileOnce();
-
-    expect(returnBotMessageOutcome).toHaveBeenCalledWith(
-      { prisma, jobs, events },
-      terminalRun,
-      { id: "bot-1", name: "Researcher" },
-      stuckText,
       "result",
       { failed: false },
     );

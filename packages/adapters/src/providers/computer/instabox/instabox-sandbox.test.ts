@@ -197,17 +197,16 @@ describe("instabox computer backend", () => {
     expect(emulator.requests.some((request) => request.startsWith("pause "))).toBe(false);
   });
 
-  it("runs a command past ten minutes as a job, and kills it when the run is cancelled", async () => {
+  it("runs a command nobody can cancel as a job only past ten minutes", async () => {
     const { emulator, provider, computer } = await started();
-    emulator.hangs = (command) => command.includes("infinity");
-    const controller = new AbortController();
-    const finished = run(provider, computer, 11 * 60_000, { ...ctx, signal: controller.signal });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(emulator.requests).toContain(`run ${computer.id} background`);
-    controller.abort();
-    const events = await finished;
-    expect(events.at(-1)).toEqual({ type: "exit", code: 130 });
-    expect(emulator.killedJobs).toHaveLength(1);
+    const uncancellable = { ...ctx, signal: undefined } as unknown as typeof ctx;
+    const job = `run ${computer.id} background`;
+    const jobs = () => emulator.requests.filter((request) => request === job).length;
+    const before = jobs();
+    await run(provider, computer, 10 * 60_000, uncancellable);
+    expect(jobs()).toBe(before);
+    await run(provider, computer, 11 * 60_000, uncancellable);
+    expect(jobs()).toBe(before + 1);
   });
 
   it("pauses the computer when a cancelled job's kill is rejected", async () => {

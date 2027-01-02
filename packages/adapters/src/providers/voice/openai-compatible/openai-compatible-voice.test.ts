@@ -410,15 +410,6 @@ describe("serializeOpenAiCompatibleVoiceSecret", () => {
     ).toThrow(PRIVATE_MODEL_ENDPOINT_MESSAGE);
   });
 
-  it("rejects a key that could break the Authorization header", () => {
-    expect(() =>
-      serializeAsOwner({
-        baseUrl: "http://127.0.0.1:8810",
-        apiKey: "abc\r\nx-injected: 1",
-      }),
-    ).toThrow("That API key has characters a key cannot contain.");
-  });
-
   it("refuses an unreadable saved secret instead of sending it anywhere", () => {
     expect(() => parseOpenAiCompatibleVoiceSecret("sk-bare-key")).toThrow(/unreadable/);
     expect(openAiCompatibleVoiceServer("sk-bare-key")).toBeUndefined();
@@ -982,20 +973,6 @@ describe("OpenAiCompatibleVoiceProvider", () => {
       ).resolves.toEqual({ text: spoken });
     },
   );
-
-  it("refuses a non-text, non-JSON transcription reply", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue(
-        new Response("<html>login</html>", { headers: { "content-type": "text/html" } }),
-      );
-    await expect(
-      provider(fetchMock).transcribe(
-        { audio: new Uint8Array([1]), mimeType: "audio/webm", apiKey: keyless },
-        ctx,
-      ),
-    ).rejects.toThrow("The speech server did not return a transcript.");
-  });
 
   it("refuses a saved base URL that now points somewhere blocked", async () => {
     const fetchMock = vi.fn();

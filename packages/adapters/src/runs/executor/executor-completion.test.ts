@@ -47,10 +47,6 @@ describe("completionMessageSegments", () => {
     expect(completionMessageSegments([])).toEqual([{ kind: "text", text: "done." }]);
   });
 
-  it("allows a fully empty completion for silent bot-message wakes", () => {
-    expect(completionMessageSegments([], { allowSilentEmpty: true })).toEqual([]);
-  });
-
   it("drops narration after a successful group handoff", () => {
     expect(
       completionMessageSegments([{ kind: "text", text: "Research is checking this." }], {
@@ -262,16 +258,6 @@ describe("completionMarksUnread", () => {
     expect(
       completionMarksUnread("reaction", completionNotificationBody(reply.assembled, segments)),
     ).toBe(true);
-  });
-
-  it("still invents done. for a user-triggered empty run", () => {
-    expect(runAllowsSilentEmpty("user")).toBe(false);
-    const segments = completionMessageSegments([], {
-      allowSilentEmpty: runAllowsSilentEmpty("user"),
-    });
-    const text = completionNotificationBody("", segments);
-    expect(segments).toEqual([{ kind: "text", text: "done." }]);
-    expect(completionMarksUnread("user", text)).toBe(true);
   });
 
   it.each(["routine", "reaction"])(

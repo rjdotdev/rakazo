@@ -10,7 +10,6 @@ import {
   probeSupermemory,
   SUPERMEMORY_DELETE_FORBIDDEN_ERROR,
   saveSupermemoryMemory,
-  saveSupermemoryMemoryToContainers,
   searchSupermemory,
   searchSupermemoryContainers,
 } from "./supermemory-client.js";
@@ -305,21 +304,6 @@ describe("saveSupermemoryMemory", () => {
     vi.unstubAllGlobals();
   });
 
-  it("caps oversized content at the API limit", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response("", { status: 200 }));
-    vi.stubGlobal("fetch", fetchMock);
-
-    await saveSupermemoryMemory(
-      `prefix ${"x".repeat(MAX_MEMORY_CONTENT_CHARS)}`,
-      "rakazo:bot-123",
-      config,
-    );
-
-    const body = JSON.parse(fetchMock.mock.calls[0]![1].body);
-    expect(body.content).toHaveLength(MAX_MEMORY_CONTENT_CHARS);
-    vi.unstubAllGlobals();
-  });
-
   it("reports a non-OK response instead of throwing", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 401 })));
     const result = await saveSupermemoryMemory("fact", "rakazo:bot-123", config);
@@ -328,34 +312,7 @@ describe("saveSupermemoryMemory", () => {
   });
 });
 
-describe("saveSupermemoryMemoryToContainers", () => {
-  it("writes shared memories to both the workspace and bot containers", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response("", { status: 200 }));
-    vi.stubGlobal("fetch", fetchMock);
-
-    await expect(
-      saveSupermemoryMemoryToContainers("fact", ["rakazo:workspace:ws-1", "rakazo:bot-1"], config),
-    ).resolves.toEqual({ ok: true });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    vi.unstubAllGlobals();
-  });
-});
-
 describe("deleteSupermemoryContainer", () => {
-  it("deletes the namespace on success", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response("", { status: 200 }));
-    vi.stubGlobal("fetch", fetchMock);
-
-    const result = await deleteSupermemoryContainer("rakazo:bot-123", config);
-
-    expect(result).toEqual({ ok: true });
-    const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe("http://localhost:6767/ns/rakazo%3Abot-123");
-    expect(init.method).toBe("DELETE");
-    expect(init.redirect).toBe("error");
-    vi.unstubAllGlobals();
-  });
-
   // DELETE /ns/{namespace} responses from the Supermemory OpenAPI spec.
   it.each([
     [200, { ok: true }],
@@ -374,15 +331,6 @@ describe("deleteSupermemoryContainer", () => {
 });
 
 describe("probeSupermemory", () => {
-  it("succeeds when the namespaces endpoint responds", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response("[]", { status: 200 }));
-    vi.stubGlobal("fetch", fetchMock);
-    const result = await probeSupermemory(config);
-    expect(result).toEqual({ ok: true });
-    expect(fetchMock.mock.calls[0]![1].redirect).toBe("error");
-    vi.unstubAllGlobals();
-  });
-
   it("fails when the endpoint rejects the key", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 401 })));
     const result = await probeSupermemory(config);

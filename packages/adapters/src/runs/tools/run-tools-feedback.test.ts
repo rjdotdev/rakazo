@@ -148,7 +148,7 @@ describe("feedback", () => {
     });
   });
 
-  it("asks for approval and does not taint the run", () => {
+  it("asks for approval", () => {
     expect(toolRequiresApproval("feedback", false)).toBe(true);
   });
 
