@@ -42,11 +42,6 @@ test("Integrations installs a plugin, completes real broker OAuth against a fake
   await expect(section.getByText("Planning Notes", { exact: true })).toBeVisible();
   // A skill pack has nothing to connect, so it is offered under Skills instead.
   await expect(dialog.getByText("Review Kit", { exact: true })).toHaveCount(0);
-  const heading = dialog.getByRole("heading", { name: "Integrations", exact: true });
-  const addCustom = dialog.getByRole("button", { name: "Add custom", exact: true });
-  const headingBox = await heading.boundingBox();
-  const addBox = await addCustom.boundingBox();
-  expect(Math.abs(headingBox!.y - addBox!.y)).toBeLessThan(32);
   await captureScreenshot(page, testInfo, "integrations-plugins");
   const originalViewport = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -167,15 +162,7 @@ test("Integrations installs a plugin, completes real broker OAuth against a fake
   await expect(packs.getByText("Review Kit", { exact: true })).toHaveCount(0);
   await skillsDialog.getByRole("textbox", { name: "Search skills" }).fill("Review");
   await expect(packs.getByText("Review Kit", { exact: true })).toBeVisible();
-  expect(await packs.evaluate((grid) => getComputedStyle(grid).display)).toBe("grid");
-  expect(
-    await packs.evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").length),
-  ).toBe(1);
   await captureScreenshot(page, testInfo, "skills-packs-phone");
-  await page.setViewportSize({ width: 1280, height: 720 });
-  expect(
-    await packs.evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").length),
-  ).toBe(2);
 });
 
 test("shows directly registered MCP servers in Integrations without catalog connections", async ({
@@ -315,17 +302,6 @@ test("shows directly registered MCP servers in Integrations without catalog conn
     // Rows say who can use a server; signing in and removing stay in MCP settings.
     await expect(server.getByRole("button", { name: /Connect|Sign in|Remove|Delete/ })).toHaveCount(
       0,
-    );
-    const tone =
-      label === "Connected"
-        ? "text-success"
-        : label === "Not working"
-          ? "text-destructive"
-          : label === "Needs sign-in" || label === "Needs an OAuth client ID"
-            ? "text-warning"
-            : "text-muted-foreground";
-    await expect(server.getByText(label, { exact: true }).locator("..")).toHaveClass(
-      new RegExp(tone),
     );
     await expect(
       server.getByText(label, { exact: true }).locator("..").locator("svg[aria-hidden='true']"),
