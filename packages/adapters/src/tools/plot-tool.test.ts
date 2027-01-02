@@ -12,6 +12,10 @@ import {
 
 const dom = () => new JSDOM("").window.document;
 
+const drawn = (svg: string, label: string) => [
+  ...new JSDOM(svg).window.document.querySelectorAll(`g[aria-label="${label}"] > *`),
+];
+
 const penguinish = [
   { length: 39.1, depth: 18.7, species: "Adelie", island: "Torgersen" },
   { length: 46.5, depth: 17.9, species: "Chinstrap", island: "Dream" },
@@ -542,7 +546,7 @@ describe("render_plot", () => {
       penguinish,
       dom(),
     );
-    expect(histogram).toContain("rect");
+    expect(drawn(histogram, "rect").length).toBeGreaterThan(0);
     const grouped = renderPlotSpecToSvg(
       {
         marks: [
@@ -556,7 +560,8 @@ describe("render_plot", () => {
       penguinish,
       dom(),
     );
-    expect(grouped).toContain("rect");
+    // The two Gentoo rows from Biscoe share one bar.
+    expect(drawn(grouped, "bar")).toHaveLength(4);
   });
 
   it("supports facets", () => {
@@ -623,9 +628,9 @@ describe("render_plot", () => {
     ).toThrow(/y refers to "sales" but the data columns are: quarter, returns/);
   });
 
-  it("coerces numeric strings so bar heights measure instead of stacking ordinally", () => {
+  it("coerces numeric strings so values measure instead of spacing out ordinally", () => {
     const svg = renderPlotSpecToSvg(
-      { marks: [{ type: "barY", options: { x: "quarter", y: "sales" } }] },
+      { marks: [{ type: "dot", options: { x: "quarter", y: "sales" } }] },
       [
         { quarter: "Q1", sales: "120" },
         { quarter: "Q2", sales: "185" },
@@ -634,9 +639,10 @@ describe("render_plot", () => {
       ],
       dom(),
     );
-    // A quantitative y axis includes a 200 tick; the ordinal failure mode has none.
-    expect(svg).toContain("200");
-    expect(svg).toContain("Q3");
+    // A measured axis has round ticks; an ordinal one lists the values themselves.
+    const ticks = drawn(svg, "y-axis tick label").map((tick) => tick.textContent);
+    expect(ticks).toContain("200");
+    expect(ticks).not.toContain("185");
   });
 
   it("preserves numeric-looking category labels", () => {

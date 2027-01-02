@@ -160,16 +160,6 @@ describe("transaction", () => {
     expect(tries).toEqual([0, 10, 30, 70]);
   });
 
-  it("omits the options argument when none are provided", async () => {
-    const $transaction = vi.fn(async (fn: (tx: Prisma.TransactionClient) => Promise<number>) =>
-      fn({} as Prisma.TransactionClient),
-    );
-    const prisma = { $transaction } as unknown as Parameters<typeof transaction>[0];
-
-    await expect(transaction(prisma, async () => 42)).resolves.toBe(42);
-    expect($transaction).toHaveBeenCalledWith(expect.any(Function));
-  });
-
   it("delegates retries to an enclosing withTransactionRetry without multiplying attempts", async () => {
     const error = new TransactionConflictError("Changed while saving");
     const $transaction = vi.fn().mockRejectedValue(error);

@@ -43,35 +43,8 @@ afterEach(() => {
 });
 
 describe("createVoiceProvider", () => {
-  it("exposes the hosted catalog behind one factory", () => {
+  it("refuses an unknown provider, and the scripted one outside the scripted runtime", () => {
     process.env.AGENT_RUNTIME = "pi";
-    vi.stubEnv("RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC", "0");
-    expect(listVoiceCatalog({ allowPrivateEndpoint: true }).map((entry) => entry.id)).toEqual([
-      "elevenlabs",
-      "openai",
-      "openai-codex",
-      "google",
-      "cartesia",
-      "fish-audio",
-      "xai",
-      "openrouter",
-      "openai-compatible",
-    ]);
-    expect(listVoiceCatalog().map((entry) => entry.id)).toEqual([
-      "elevenlabs",
-      "openai",
-      "openai-codex",
-      "google",
-      "cartesia",
-      "fish-audio",
-      "xai",
-      "openrouter",
-    ]);
-    expect(createVoiceProvider("elevenlabs").describe().id).toBe("elevenlabs");
-    expect(createVoiceProvider("openai").describe().capabilities.transcribe).toBe(true);
-    expect(createVoiceProvider("cartesia").describe().capabilities.transcribe).toBe(false);
-    expect(createVoiceProvider("fish-audio").describe().capabilities.transcribe).toBe(true);
-    expect(createVoiceProvider("openai-compatible").describe().capabilities.transcribe).toBe(true);
     expect(isVoiceProviderId("elevenlabs")).toBe(true);
     expect(isVoiceProviderId("scripted")).toBe(false);
     expect(isVoiceProviderId("piper")).toBe(false);

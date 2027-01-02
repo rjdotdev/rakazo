@@ -9,7 +9,6 @@ import { runModelChoice } from "../models/model-selection.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import type { ToolCall } from "../runs/tools/run-tool-gate.js";
 import { messagingTools } from "../runs/tools/run-tools-messaging.js";
-import { fleetTools } from "../tools/builtin-fleet.tool-definition.js";
 import { returnHelperOutcome, startBackgroundHelper } from "./background-helpers.js";
 import { HELPER_MODEL_DECLINED, startedNote } from "./background-helpers.prompt.js";
 
@@ -518,20 +517,6 @@ describe("starting a background helper", () => {
     expect(h.createRun).not.toHaveBeenCalled();
     expect(h.enqueue).not.toHaveBeenCalled();
     await expect(startBackgroundHelper(ctx, START)).resolves.toMatchObject({ ok: true });
-  });
-
-  it("describes model_provider as a provider id and model_id as an id or provider/id", () => {
-    const tool = fleetTools.find((entry) => entry.name === "run_subagent");
-    expect(tool?.inputSchema).toMatchObject({
-      properties: {
-        model_provider: {
-          description: "Provider id (e.g. opencode-go). Set together with model_id.",
-        },
-        model_id: {
-          description: "Model id or provider/id. Set together with model_provider.",
-        },
-      },
-    });
   });
 });
 

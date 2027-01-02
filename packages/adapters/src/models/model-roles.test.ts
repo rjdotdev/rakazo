@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { modelProviders } from "./model-provider-registry.js";
 import type { DeploymentModelDefaults, MemberMainModel } from "./model-roles.js";
 import {
   deploymentModelRole,
@@ -282,7 +283,7 @@ describe("model roles", () => {
     ).resolves.toEqual({
       primary: {
         provider: "openai-codex",
-        modelId: "gpt-6-luna",
+        modelId: modelProviders["openai-codex"].reviewModel,
         credentialId: "credential-openai-codex",
       },
       backups: [],
@@ -297,7 +298,7 @@ describe("model roles", () => {
         { env: {} },
       ),
     ).resolves.toMatchObject({
-      primary: { modelId: "gpt-6-luna" },
+      primary: { modelId: modelProviders["openai-codex"].reviewModel },
       backups: [{ provider: "b", modelId: "n" }],
     });
     // The member's own key runs the deployment's reviewer.

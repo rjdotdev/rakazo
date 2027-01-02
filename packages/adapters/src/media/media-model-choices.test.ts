@@ -132,6 +132,16 @@ describe("media model choices", () => {
         thinkingLevel: null;
       }>
     >();
+    stored.set("image", [
+      {
+        role: "image",
+        position: 0,
+        provider: "openai",
+        modelId: "gpt-image-2",
+        credentialId: "key",
+        thinkingLevel: null,
+      },
+    ]);
     vi.mocked(updateModelRole).mockImplementationOnce(async (_db, _target, role, patch) => {
       stored.set(
         role,
@@ -160,6 +170,7 @@ describe("media model choices", () => {
         ),
       },
     } as unknown as PrismaClient;
+    expect((await mediaModelsView(db, target)).image.selected).not.toBeNull();
     await setMediaModel(db, target, "image", null);
     const view = await mediaModelsView(db, target);
     expect(view.image.selected).toBeNull();

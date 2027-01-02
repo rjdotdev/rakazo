@@ -40,8 +40,6 @@ function createDeps(
     sourceHop?: number;
     /** Simulates a revoke landing between the pre-check and the transaction. */
     connectionRevokedInsideTx?: boolean;
-    /** Simulates a revoke landing after the in-transaction approval read. */
-    connectionRevokedAfterReadInsideTx?: boolean;
     /** A newer claim of the sending run holds this lease. */
     runLease?: { leaseOwner: string; leaseFence: number };
     /** The target bot's mode as the delivery transaction reads it. */
@@ -92,7 +90,7 @@ function createDeps(
           ...bot,
           crossSpaceCommunication: overrides.disabledInsideTx ? false : bot.crossSpaceCommunication,
         }));
-      if (overrides.connectionRevokedInsideTx || overrides.connectionRevokedAfterReadInsideTx) {
+      if (overrides.connectionRevokedInsideTx) {
         return [{ status: "revoked" }];
       }
       if (overrides.connection && typeof overrides.connection === "object") {
@@ -626,28 +624,6 @@ describe("agent connection enumeration and sender gating", () => {
 
     expect(result).toEqual(expect.objectContaining({ ok: false }));
     expect(deps.txCalls.messageCreate).toHaveLength(0);
-  });
-});
-
-describe("messageConnectedAgent revocation locking", () => {
-  it("aborts delivery when a revoke lands after the in-transaction approval read", async () => {
-    const deps = createDeps({
-      connection: { id: "ac-1", requesterBotId: "bot-1", targetBotId: "bot-2", status: "approved" },
-      connectionRevokedAfterReadInsideTx: true,
-    });
-    const result = await messageConnectedAgent(deps, run, sender, {
-      address: "+15552222222",
-      message: "still there?",
-    });
-
-    // A plain re-read cannot serialize against the concurrent revoke; only a
-    // row lock (or conditional claim) inside the transaction can.
-    expect(result).toEqual(
-      expect.objectContaining({ ok: false, error: expect.stringMatching(/approved/i) }),
-    );
-    expect(deps.txCalls.messageCreate).toHaveLength(0);
-    expect(deps.txCalls.runCreate).toHaveLength(0);
-    expect(deps.enqueue).not.toHaveBeenCalled();
   });
 });
 

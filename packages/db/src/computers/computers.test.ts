@@ -323,6 +323,15 @@ describe("ensureComputerRecord", () => {
     const prisma = fakePrisma(0, false);
     await ensureComputerRecord(prisma, baseInput);
     expect(prisma.computer.upsert).toHaveBeenCalledOnce();
+    expect(prisma.computer.count).toHaveBeenCalledWith({
+      where: {
+        userId: baseInput.userId,
+        OR: [
+          { bots: { some: { archivedAt: null, id: { not: baseInput.botId } } } },
+          { scope: "member", memberBot: { archivedAt: null, conversationMode: "private" } },
+        ],
+      },
+    });
   });
 
   it("allows a team computer reuse even when the user is at the cap", async () => {
@@ -366,33 +375,6 @@ describe("ensureComputerRecord", () => {
     );
     expect(state.inUse).toBe(1);
     expect(prisma.$transaction).toHaveBeenCalledTimes(2);
-  });
-
-  it("allows the initial dedicated create at cap 1: the bot's team reference is being re-linked", async () => {
-    process.env.SANDBOX_MAX_COMPUTERS_PER_USER = "1";
-    const { prisma, state, refs } = fakeSerializingPrisma(0);
-    // createBot flow, first bot in a space, dedicated mode:
-    // 1. team computer ensured: no bots reference it yet.
-    const team = await ensureComputerRecord(prisma, {
-      mode: "team",
-      spaceId: "space-1",
-      userId: "user-1",
-      kind: "docker",
-    });
-    // The mock's bot.create analog: link the bot to the team computer.
-    await prisma.bot.update({ where: { id: "bot-1" }, data: { computerId: team.id } });
-    expect(state.inUse).toBe(1);
-    // 2. dedicated computer ensured: the bot is still on the team row, so the
-    //    count must exclude this bot's own intermediate reference.
-    const dedicated = await ensureComputerRecord(prisma, {
-      ...baseInput,
-      mode: "dedicated",
-      botId: "bot-1",
-    });
-    // 3. the bot re-links to the dedicated computer (createBot does this).
-    await prisma.bot.update({ where: { id: "bot-1" }, data: { computerId: dedicated.id } });
-    expect(state.inUse).toBe(1);
-    expect(refs.get(`bot:bot-1`)).toBeDefined();
   });
 
   it("allows team-to-dedicated replacement at cap 1 when the final set is one computer", async () => {

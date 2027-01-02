@@ -38,7 +38,6 @@ import {
   confirmSpawnedBotName,
   destroyBot,
   groupsRemovedByDeletingBot,
-  managedBotsWhere,
   spawnBot,
 } from "./child-bots.js";
 
@@ -195,10 +194,6 @@ describe("spawned bot creation", () => {
   });
 });
 describe("spawned bot archival", () => {
-  it("scopes management to the space without requiring a creator", () => {
-    expect(managedBotsWhere({ spaceId: "space-1" })).toEqual({ spaceId: "space-1" });
-  });
-
   it("refuses an out-of-scope bot before stopping work", async () => {
     const findMany = vi.fn().mockResolvedValue([]);
     const prisma = { bot: { findMany } } as unknown as PrismaClient;

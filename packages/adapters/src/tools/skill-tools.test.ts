@@ -664,8 +664,9 @@ describe("skill tools", () => {
       source: "builtin",
       readOnly: true,
     });
-    expect(formatSkillsCatalogInstruction(records)).toContain("- Grill Me:");
-    expect(formatSkillsCatalogInstruction(records)).toContain("Interview me relentlessly");
+    expect(formatSkillsCatalogInstruction(records)).toContain(
+      `- Grill Me: ${grillMe!.description}`,
+    );
 
     const read = await skillReadFromTool(prisma as never, owner, { name: "grill me" });
     expect(read).toMatchObject({ name: "Grill Me", source: "builtin", readOnly: true });

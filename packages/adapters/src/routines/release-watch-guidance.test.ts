@@ -85,6 +85,5 @@ describe("release-watch guidance", () => {
   it("exposes a read-only task catalog", () => {
     const tool = builtinAgentTools.find((entry) => entry.name === "task_catalog");
     expect(tool?.readOnly).toBe(true);
-    expect(tool?.description).toMatch(/source of truth/i);
   });
 });

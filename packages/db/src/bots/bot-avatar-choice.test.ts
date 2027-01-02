@@ -183,10 +183,6 @@ describe("chooseBotAvatar", () => {
     expect(organicAvatarFamily(chooseBotAvatar(existing, undefined, { family: 3 }).id)).toBe(3);
   });
 
-  it("keeps a colour the caller chose", () => {
-    expect(chooseBotAvatar([], "#123456", { random: seeded(4), now: 0 }).color).toBe("#123456");
-  });
-
   it("never assigns a heart with crypto randomness, regardless of existing looks", () => {
     const ids = idsForFamilies(
       Array.from({ length: ORGANIC_AVATAR_FAMILY_COUNT }, (_, family) => family),

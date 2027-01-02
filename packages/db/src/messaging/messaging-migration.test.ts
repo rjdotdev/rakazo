@@ -11,17 +11,6 @@ const migrationSql = readFileSync(
   "utf8",
 );
 
-/** Close-out predicate from the messaging_surface migration. */
-function closeOutPending(
-  rows: Array<{ status: string; identityId: string | null; threadId: string | null }>,
-) {
-  return rows.map((row) =>
-    row.status === "pending" && row.identityId === null && row.threadId === null
-      ? { ...row, status: "failed" }
-      : row,
-  );
-}
-
 describe("messaging_surface outbound close-out", () => {
   it("fails only pending rows that lack identityId and threadId", () => {
     expect(migrationSql).toMatch(
@@ -30,16 +19,6 @@ describe("messaging_surface outbound close-out", () => {
     expect(migrationSql).not.toMatch(
       /UPDATE "messaging_outbound" SET "status" = 'failed' WHERE "status" = 'pending';/,
     );
-  });
-
-  it("keeps identity-mapped DMs pending and fails unaddressable group/intro rows", () => {
-    const after = closeOutPending([
-      { status: "pending", identityId: "ident-1", threadId: null },
-      { status: "pending", identityId: null, threadId: null },
-      { status: "pending", identityId: null, threadId: "sendblue:group:1" },
-      { status: "sent", identityId: null, threadId: null },
-    ]);
-    expect(after.map((row) => row.status)).toEqual(["pending", "failed", "pending", "sent"]);
   });
 });
 

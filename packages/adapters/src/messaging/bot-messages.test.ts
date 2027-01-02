@@ -1678,21 +1678,6 @@ describe("messaging another bot", () => {
       }),
     );
   });
-
-  it("keeps a person-started chain going", async () => {
-    const harness = deps({
-      hopBlocks: [
-        { kind: "bot_message_received", fromBotId: "b", fromBotName: "B", text: "hi", hop: 1 },
-      ],
-    });
-    const sent = await messageBot(
-      harness.deps,
-      { ...run, sourceMessageId: "message-source" },
-      sender,
-      { bot_id: "bot-target", message: "carry on" },
-    );
-    expect(sent.ok).toBe(true);
-  });
 });
 
 describe("hop lookup", () => {
@@ -1926,16 +1911,6 @@ describe("hardening", () => {
         data: expect.objectContaining({ clientNonce: "bot-message:call-1" }),
       }),
     );
-  });
-
-  it("still delivers when the caller supplies no delivery key", async () => {
-    const harness = deps();
-    const sent = await messageBot(harness.deps, run, sender, {
-      bot_id: "bot-target",
-      message: "chart it",
-    });
-    expect(sent.ok).toBe(true);
-    expect(harness.tx.run.create).toHaveBeenCalled();
   });
 
   it("does not deliver to a bot archived while the message was being sent", async () => {

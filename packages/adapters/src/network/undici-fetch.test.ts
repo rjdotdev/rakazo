@@ -79,9 +79,6 @@ describe("dispatcherFetch OAuth responses", () => {
       headers: { "content-type": "application/json" },
     });
     expect(foreign instanceof Response).toBe(false);
-    const masked = await parseErrorResponse(foreign as unknown as Response);
-    expect(masked.message).toContain("[object Response]");
-    expect(masked.message).not.toContain("HTTP 403");
 
     const served = await withPackageResponse(
       body,

@@ -1746,8 +1746,13 @@ describe("pauseRunForTakeover", () => {
           },
         }),
       },
-      // Query filters on originTrigger: "messaging" and matching channelId, excluding private rows.
-      steeringMessage: { findMany: vi.fn().mockResolvedValue([]) },
+      steeringMessage: {
+        findMany: vi
+          .fn()
+          .mockResolvedValue([
+            { message: { id: "msg-private", blocks: [{ kind: "text", text: "still working" }] } },
+          ]),
+      },
       attempt: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 8 }) },
       event: {

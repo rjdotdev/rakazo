@@ -8,8 +8,7 @@ import {
 } from "./release-watch.js";
 
 describe("release-watch diagnosis", () => {
-  it("maps GPT 5.6 Luna to the in-repo OpenRouter/Pi model id without inventing a lock", () => {
-    expect(resolveReleaseWatchEvalModelId({}).modelId).toBe("openai/gpt-5.6-luna");
+  it("takes the eval model from the environment, trimmed", () => {
     expect(
       resolveReleaseWatchEvalModelId({ RELEASE_WATCH_EVAL_MODEL: " provider/custom-luna " })
         .modelId,
