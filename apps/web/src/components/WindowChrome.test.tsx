@@ -4,6 +4,7 @@ import type { RakazoDesktop } from "@rakazo/contracts";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { DARWIN_RAIL_OVERFLOW_PX, DARWIN_WINDOW_CONTROLS_WIDTH_PX } from "../lib/platform/desktop";
 import { WindowChrome } from "./WindowChrome";
 
 let host: HTMLDivElement;
@@ -34,11 +35,11 @@ it.each(["win32", "linux"])("renders nothing with a native %s frame", (platform)
   expect(host.childNodes).toHaveLength(0);
 });
 
-it("reserves 72px for the macOS traffic lights and forwards the class name", () => {
+it("reserves the width of the macOS traffic lights and forwards the class name", () => {
   window.rakazoDesktop = { platform: "darwin" } as RakazoDesktop;
   act(() => root.render(<WindowChrome className="md:hidden" />));
   const spacer = host.querySelector<HTMLDivElement>('div.app-drag[aria-hidden="true"]');
-  expect(spacer?.style.width).toBe("72px");
+  expect(spacer?.style.width).toBe(`${DARWIN_WINDOW_CONTROLS_WIDTH_PX}px`);
   expect(spacer?.classList).toContain("md:hidden");
 });
 
@@ -55,9 +56,9 @@ it("reserves only the macOS traffic light overflow beside the narrow rail from m
   act(() => root.render(<WindowChrome besideRail />));
   const spacers = [...host.querySelectorAll<HTMLDivElement>('div.app-drag[aria-hidden="true"]')];
   expect(spacers).toHaveLength(2);
-  expect(spacers[0]?.style.width).toBe("72px");
+  expect(spacers[0]?.style.width).toBe(`${DARWIN_WINDOW_CONTROLS_WIDTH_PX}px`);
   expect(spacers[0]?.classList).toContain("md:hidden");
-  expect(spacers[1]?.style.width).toBe("12px");
+  expect(spacers[1]?.style.width).toBe(`${DARWIN_RAIL_OVERFLOW_PX}px`);
   expect(spacers[1]?.classList).toContain("md:block");
 });
 

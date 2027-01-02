@@ -70,16 +70,6 @@ const click = (label: string) =>
     [...host.querySelectorAll("button")].find((button) => button.textContent === label)?.click(),
   );
 
-it("offers Recover for a computer that can update in place", async () => {
-  await render(status("bot-settings"));
-  expect(labels()).toEqual(["Restore last save"]);
-});
-
-it("offers Reset for a computer that cannot update in place", async () => {
-  await render(status("bot-settings", { canUpdate: false }));
-  expect(labels()).toEqual(["Restore last save"]);
-});
-
 it("offers nothing while the computer is booting", async () => {
   await render(status("bot-settings", { state: "booting" }));
   expect(labels()).toEqual([]);

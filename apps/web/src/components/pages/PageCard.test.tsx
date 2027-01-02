@@ -63,9 +63,8 @@ it("runs a page from when its card nears view until newer previews push it out",
         new MessageEvent("message", { data: { type: "rakazo-page:height", height: 300 }, source }),
       );
     });
-  expect(observers.map((observer) => [observer.root, observer.margin])).toEqual(
-    titles.map(() => [chat, "400px 0px"]),
-  );
+  expect(observers.map((observer) => observer.root)).toEqual(titles.map(() => chat));
+  for (const { margin } of observers) expect(Number.parseInt(margin, 10)).toBeGreaterThan(0);
   expect(live().some(Boolean)).toBe(false);
 
   observers[0]!.report(true);

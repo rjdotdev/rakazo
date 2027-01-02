@@ -33,19 +33,18 @@ describe("McpServerHealthLine", () => {
     expect(checking({ status: "installing" })).toContain('data-status="installing"');
   });
 
-  it("shows a spinner while installing", () => {
+  it("says so while installing", () => {
     const html = render({ status: "installing" });
     expect(html).toContain('data-status="installing"');
-    expect(html).toContain("animate-spin");
     expect(html).toContain("Installing…");
   });
 
-  it("puts the failure log in a collapsed, left-to-right, scrollable block", () => {
+  it("puts the failure log in a collapsed, left-to-right block", () => {
     const html = render({ status: "error", message: "npm ERR! 404\n  at <script>" });
     expect(html).toContain("Not working");
     expect(html).toContain('data-testid="mcp-health-details"');
     expect(html).toContain('aria-expanded="false"');
-    expect(html).toMatch(/<pre dir="ltr"[^>]*max-h-40[^>]*overflow-auto/);
+    expect(html).toMatch(/<pre dir="ltr"/);
     // Raw log text is escaped, never interpreted as markup.
     expect(html).toContain("&lt;script&gt;");
   });

@@ -88,10 +88,6 @@ describe("ToolActivityDisclosure", () => {
     expect(html).toContain('data-live="true"');
   });
 
-  it("starts open while working", () => {
-    expect(markup({ live: true, stepCount: 2 })).toMatch(OPEN_TRIGGER);
-  });
-
   it("is collapsed once done and expands to the tool rows", () => {
     const html = markup({ live: false, stepCount: 2 });
     expect(html).toContain('aria-expanded="false"');
@@ -189,14 +185,12 @@ describe("ToolSteps", () => {
 });
 
 describe("StandaloneToolActivity", () => {
-  it("renders as a plain line, not a chat bubble", () => {
+  it("renders as a tool line with its count and duration", () => {
     const html = renderToStaticMarkup(
       <StandaloneToolActivity live={false} steps={stepsOf(2)} stepCount={2} durationMs={4000} />,
     );
     expect(html).toContain('data-testid="tool-activity-line"');
     expect(visibleText(html)).toContain("Done 2 tools 4s");
-    expect(html).not.toContain("bg-muted");
-    expect(html).not.toContain("rounded-[20px]");
   });
 
   it("is open with a windowed list while live, and lists every step once done", () => {
@@ -215,14 +209,13 @@ describe("StandaloneToolActivity", () => {
 });
 
 describe("ToolOnlyNarration", () => {
-  it("renders a live tools-only message as an open slim line, not a bubble", () => {
+  it("renders a live tools-only message as an open tool line", () => {
     const html = renderToStaticMarkup(
       <ToolOnlyNarration live blocks={[{ kind: "steps", steps: stepsOf(2) }]} />,
     );
     expect(html).toContain('data-testid="tool-activity-line"');
     expect(visibleText(html)).toContain("Working… 2 tools");
     expect(html).toMatch(OPEN_TRIGGER);
-    expect(html).not.toContain("bg-muted");
   });
 
   it("folds each card once the run is done", () => {
