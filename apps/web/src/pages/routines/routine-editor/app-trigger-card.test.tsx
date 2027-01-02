@@ -181,6 +181,17 @@ it("renders configSchema fields for the selected dynamic trigger and updates con
   const repoInput = container.querySelector<HTMLInputElement>("#test-cfg-repo");
   expect(ownerInput?.value).toBe("acme");
   expect(repoInput?.placeholder).toBe("Repository name");
+
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      repoInput,
+      "site",
+    );
+    repoInput!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ config: { owner: "acme", repo: "site" } }),
+  );
 });
 
 it("keeps a decimal as typed in a number setting and hands up a number", () => {
