@@ -248,7 +248,11 @@ describe("logUnexpectedRpcError", () => {
     }
 
     expect(thrown).toBeInstanceOf(ORPCError);
-    expect(thrown).toMatchObject({ code: "TOO_MANY_REQUESTS", message: error.message });
+    expect(thrown).toMatchObject({
+      code: "TOO_MANY_REQUESTS",
+      status: 429,
+      message: error.message,
+    });
     expect(sink.events).toEqual([
       expect.objectContaining({
         level: "warn",
