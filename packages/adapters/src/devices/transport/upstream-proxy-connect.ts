@@ -1,4 +1,5 @@
 import { lookup } from "node:dns/promises";
+import type { LookupFunction } from "node:net";
 import { connect as netConnect } from "node:net";
 import type { Duplex } from "node:stream";
 import { connect as tlsConnect } from "node:tls";
@@ -8,9 +9,11 @@ import {
   isNonPublicAddress,
   normalizeBrowserEgressProxyUrl,
 } from "@rakazo/contracts";
-import type { ResolveHostname } from "../../network/network-address.js";
+import type { ResolvedAddress, ResolveHostname } from "../../network/network-address.js";
 
 const MAX_RESPONSE_HEADER_BYTES = 8192;
+/** As in proxy-dispatcher.ts, which is not imported because the desktop app bundles this file. */
+const ADDRESS_ATTEMPT_TIMEOUT_MS = 2_000;
 
 export interface UpstreamProxyConfig {
   url: string;
@@ -20,8 +23,9 @@ export interface UpstreamProxyConfig {
 
 interface UpstreamProxyDialTarget {
   host: string;
+  /** Already checked; the only addresses `host` may resolve to. */
+  addresses: ResolvedAddress[];
   port: number;
-  family?: 4 | 6;
   tls: boolean;
   servername?: string;
   signal: AbortSignal;
@@ -41,21 +45,20 @@ export interface DialUpstreamProxyOptions {
 const defaultResolveHostname: ResolveHostname = (hostname) =>
   lookup(hostname, { all: true, verbatim: true });
 
-function defaultDialSocket(target: UpstreamProxyDialTarget): Promise<Duplex> {
+export function defaultDialSocket(target: UpstreamProxyDialTarget): Promise<Duplex> {
   target.signal.throwIfAborted();
   return new Promise<Duplex>((resolve, reject) => {
+    const options = {
+      host: target.host,
+      port: target.port,
+      // Node tries the checked addresses in turn and never resolves the name itself.
+      autoSelectFamily: true,
+      autoSelectFamilyAttemptTimeout: ADDRESS_ATTEMPT_TIMEOUT_MS,
+      lookup: ((_host, _options, callback) => callback(null, target.addresses)) as LookupFunction,
+    };
     const socket = target.tls
-      ? tlsConnect({
-          host: target.host,
-          port: target.port,
-          servername: target.servername,
-          rejectUnauthorized: true,
-        })
-      : netConnect({
-          host: target.host,
-          port: target.port,
-          family: target.family,
-        });
+      ? tlsConnect({ ...options, servername: target.servername, rejectUnauthorized: true })
+      : netConnect(options);
     const onAbort = () => {
       cleanup();
       socket.destroy();
@@ -185,33 +188,29 @@ export async function dialUpstreamProxyConnect(options: DialUpstreamProxyOptions
   const tls = parsed.protocol === "https:";
   const literalIp = ipVersion(proxyHostname);
 
-  let connectHost: string;
-  let family: 4 | 6 | undefined;
+  const connectHost = proxyHostname.replace(/^\[|\]$/g, "");
+  let addresses: ResolvedAddress[];
   if (literalIp !== 0) {
     if (isNonPublicAddress(proxyHostname)) {
       throw new Error("Upstream proxy resolved to a non-public address");
     }
-    connectHost = proxyHostname.replace(/^\[|\]$/g, "");
-    family = literalIp;
+    addresses = [{ address: connectHost, family: literalIp }];
   } else {
-    const resolved = await resolveHostname(proxyHostname);
+    addresses = await resolveHostname(proxyHostname);
     signal.throwIfAborted();
-    if (!resolved.length) throw new Error("Upstream proxy hostname did not resolve");
-    for (const entry of resolved) {
+    if (!addresses.length) throw new Error("Upstream proxy hostname did not resolve");
+    for (const entry of addresses) {
       if (isNonPublicAddress(entry.address)) {
         throw new Error("Upstream proxy resolved to a non-public address");
       }
     }
-    const chosen = resolved[0]!;
-    connectHost = chosen.address;
-    family = chosen.family === 6 ? 6 : 4;
   }
 
   const auth = proxyAuthorizationHeader(proxy.username, proxy.password);
   const socket = await dialSocket({
     host: connectHost,
+    addresses,
     port: proxyPort,
-    family,
     tls,
     servername: tls && literalIp === 0 ? proxyHostname : undefined,
     signal,

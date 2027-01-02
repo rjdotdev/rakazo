@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { createServer, connect as netConnect } from "node:net";
 import { expect, it } from "vitest";
-import { dialUpstreamProxyConnect } from "./upstream-proxy-connect.js";
+import { defaultDialSocket, dialUpstreamProxyConnect } from "./upstream-proxy-connect.js";
 
 async function startMockProxy(
   onConnect: (requestText: string, socket: import("node:net").Socket) => void,
@@ -73,6 +73,43 @@ it("tunnels CONNECT with Basic auth and preserves trailing bytes after the respo
     } finally {
       socket.destroy();
     }
+  } finally {
+    await mock.close();
+  }
+});
+
+it("reaches the proxy on its next checked address after one lookup", async () => {
+  const mock = await startMockProxy((_header, socket) => {
+    socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+  });
+  const resolved = [
+    { address: "2606:4700::1", family: 6 },
+    { address: "198.51.100.10", family: 4 },
+  ];
+  let lookups = 0;
+  try {
+    const socket = await dialUpstreamProxyConnect({
+      proxy: { url: `http://proxy.example.net:${mock.port}` },
+      targetHost: "www.example.com",
+      signal: new AbortController().signal,
+      resolveHostname: async () => {
+        lookups += 1;
+        return resolved;
+      },
+      dialSocket: (target) => {
+        expect(target.addresses).toEqual(resolved);
+        // Loopback stands in for the public addresses; nothing listens on the IPv6 one.
+        return defaultDialSocket({
+          ...target,
+          addresses: [
+            { address: "::1", family: 6 },
+            { address: "127.0.0.1", family: 4 },
+          ],
+        });
+      },
+    });
+    socket.destroy();
+    expect(lookups).toBe(1);
   } finally {
     await mock.close();
   }
