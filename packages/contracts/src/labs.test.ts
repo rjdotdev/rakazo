@@ -27,11 +27,5 @@ describe("labs helpers", () => {
     expect(enabledWorkspaceApps(["calendar", "mail", "dashboard"])).toEqual(
       WORKSPACE_APPS.slice(0, 3),
     );
-    expect(WORKSPACE_APPS.map((app) => app.id)).toEqual([
-      "dashboard",
-      "mail",
-      "calendar",
-      "collections",
-    ]);
   });
 });

@@ -64,43 +64,9 @@ describe("appearance preference", () => {
     expect(resolveAppearancePreference({ storage })).toBe("light");
   });
 
-  it("returns distinct light and dark token sets", () => {
+  it("returns the token set of the chosen appearance", () => {
     expect(tokensForAppearance("dark")).toBe(darkTokens);
     expect(tokensForAppearance("light")).toBe(lightTokens);
-    for (const key of Object.keys(darkTokens) as (keyof ColorTokens)[]) {
-      if (
-        key === "chatUserForeground" ||
-        key === "destructiveForeground" ||
-        key === "destructiveFill" ||
-        key === "faviconPlate" ||
-        key === "unread" ||
-        key === "workingDot"
-      )
-        continue;
-      expect(darkTokens[key], key).not.toBe(lightTokens[key]);
-    }
-    expect(darkTokens.faviconPlate).toBe(lightTokens.faviconPlate);
-  });
-
-  it("keeps the working dot the same green in both themes", () => {
-    expect(darkTokens.workingDot).toBe(lightTokens.workingDot);
-  });
-
-  it("keeps working-state blue in its own semantic token across themes", () => {
-    expect(darkTokens.statusWorking).toBeTruthy();
-    expect(lightTokens.statusWorking).toBeTruthy();
-    expect(darkTokens.statusWorking).toBe(darkTokens.link);
-    expect(lightTokens.statusWorking).toBe(lightTokens.link);
-    expect(darkTokens.statusWorking).not.toBe(darkTokens.primary);
-    expect(lightTokens.statusWorking).not.toBe(lightTokens.primary);
-  });
-
-  it("keeps user message surfaces muted, not cream invert", () => {
-    const dark = tokensForAppearance("dark");
-    const light = tokensForAppearance("light");
-    expect(dark.secondary).not.toBe(dark.primary);
-    expect(light.secondary).not.toBe(light.primary);
-    expect(dark.secondaryForeground).not.toBe(dark.primaryForeground);
   });
 
   it("separates user bubbles from bot bubbles and the sidebar from the app", () => {

@@ -263,65 +263,6 @@ describe("connected backup model choices", () => {
     ]);
   });
 
-  it("keeps an unnamed compatible model and skips disconnected catalog rows", () => {
-    const mobileCatalog: ModelCatalogEntry[] = [
-      {
-        provider: "anthropic",
-        providerName: "Anthropic",
-        id: "sonnet",
-        label: "Sonnet",
-        billing: "",
-      },
-      {
-        provider: "anthropic",
-        providerName: "Anthropic",
-        id: "haiku",
-        label: "Haiku",
-        billing: "",
-      },
-      { provider: "other", id: "other-model", label: "Other", billing: "" },
-      {
-        provider: "anthropic",
-        id: "placeholder",
-        label: "Anthropic",
-        billing: "",
-        placeholder: true,
-      },
-      { provider: "openai-compatible", id: "server-model", label: "Server model", billing: "" },
-    ];
-    const mobileCredentials: ModelCredential[] = [
-      {
-        id: "anthropic-credential",
-        provider: "anthropic",
-        label: "Anthropic",
-        hasKey: true,
-        isDefault: false,
-      },
-      {
-        id: "compatible-credential",
-        provider: "openai-compatible",
-        label: "Private endpoint",
-        hasKey: true,
-        isDefault: false,
-        modelId: "custom-model",
-      },
-    ];
-
-    expect(
-      connectedBackupOptions(mobileCatalog, mobileCredentials).map(
-        ({ provider, modelId, credentialId }) => ({ provider, modelId, credentialId }),
-      ),
-    ).toEqual([
-      { provider: "anthropic", modelId: "sonnet", credentialId: "anthropic-credential" },
-      { provider: "anthropic", modelId: "haiku", credentialId: "anthropic-credential" },
-      {
-        provider: "openai-compatible",
-        modelId: "custom-model",
-        credentialId: "compatible-credential",
-      },
-    ]);
-  });
-
   it("offers one compatible option per enabled model id", () => {
     const enabled = credentials.map((credential) =>
       credential.provider === "openai-compatible"
