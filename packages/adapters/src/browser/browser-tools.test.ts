@@ -946,6 +946,7 @@ describe("browser tools", () => {
   it.each([
     ["ftp://example.test", true],
     ["https://example:fake-password@example.test", true],
+    ["http://example:fake-password@example.test", true],
     ["not a url", true],
     ["ftp://example.test", false],
   ])(

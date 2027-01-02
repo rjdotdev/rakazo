@@ -43,8 +43,8 @@ const failedProvisionInputArb = fc.record({
 });
 
 describe("computer recovery invariants (property)", () => {
-  it("damaged or unsafe stop failures always quarantine and never leave a machine running", () => {
-    fc.assert(
+  it("damaged or unsafe stop failures always quarantine and never leave a machine running", async () => {
+    await fc.assert(
       fc.property(existingArb, failedProvisionInputArb, (existing, input) => {
         const result = failedProvision(existing, input);
         const mustQuarantine =

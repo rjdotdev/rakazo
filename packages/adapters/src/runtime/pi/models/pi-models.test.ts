@@ -280,6 +280,7 @@ describe("Pi model catalog", () => {
           .map((entry) => entry.id),
       ).toEqual([model]);
       expect(defaultCatalogModelId(provider)).toBe(model);
+      expect(defaultCatalogModelId(provider, "fixture-api-key")).toBe(model);
     },
   );
 

@@ -51,7 +51,7 @@ describe("current model compatibility", () => {
       cost: base.cost,
     });
     const thinkingLevels = getSupportedThinkingLevels(model!);
-    expect(thinkingLevels).toContain("minimal");
+    expect(thinkingLevels).toEqual(["minimal", "low", "medium", "high", "xhigh"]);
     expect(
       listPiCatalog().filter((entry) => entry.provider === provider && entry.id === id),
     ).toMatchObject([{ label: "Gemini Helium", recommended: false, thinkingLevels }]);

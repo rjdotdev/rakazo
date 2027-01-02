@@ -318,8 +318,8 @@ const runs = { seed: 42, numRuns: 10, endOnFailure: true };
 describe.each<Provider>(["telegram", "whatsapp"])(
   "splitOutboundBody properties for %s",
   (provider) => {
-    it("keeps every part within the limit, both as queued and as sent", () => {
-      fc.assert(
+    it("keeps every part within the limit, both as queued and as sent", async () => {
+      await fc.assert(
         fc.property(reply, ({ body }) => {
           for (const { part, sent, fallback } of deliver(provider, body)) {
             expect(part.length).toBeLessThanOrEqual(LIMIT);
@@ -331,8 +331,8 @@ describe.each<Provider>(["telegram", "whatsapp"])(
       );
     });
 
-    it("returns a reply that fits one message as it was written", () => {
-      fc.assert(
+    it("returns a reply that fits one message as it was written", async () => {
+      await fc.assert(
         fc.property(shortLinkedReply, ({ body }) => {
           expect(splitOutboundBody(OUTBOUND[provider], body)).toEqual([body]);
         }),
@@ -340,8 +340,8 @@ describe.each<Provider>(["telegram", "whatsapp"])(
       );
     });
 
-    it("delivers a reply with links, references and footnotes once and in order", () => {
-      fc.assert(
+    it("delivers a reply with links, references and footnotes once and in order", async () => {
+      await fc.assert(
         fc.property(linkedReply, ({ body, text }) => {
           const delivery = deliver(provider, body);
           expect(delivery.length).toBeGreaterThan(1);
@@ -361,8 +361,8 @@ describe.each<Provider>(["telegram", "whatsapp"])(
       );
     });
 
-    it("gives every link its address in the part that shows it", () => {
-      fc.assert(
+    it("gives every link its address in the part that shows it", async () => {
+      await fc.assert(
         fc.property(linkedReply, ({ body, addresses }) => {
           const delivery = deliver(provider, body);
           for (const { part } of delivery) {
@@ -382,8 +382,8 @@ describe.each<Provider>(["telegram", "whatsapp"])(
       );
     });
 
-    it("sends no blank part and never half a character", () => {
-      fc.assert(
+    it("sends no blank part and never half a character", async () => {
+      await fc.assert(
         fc.property(reply, ({ body, text }) => {
           const delivery = deliver(provider, body);
           for (const { part, sent, text: shown, code } of delivery) {
@@ -398,8 +398,8 @@ describe.each<Provider>(["telegram", "whatsapp"])(
       );
     });
 
-    it("delivers the reply's visible text once and in order", () => {
-      fc.assert(
+    it("delivers the reply's visible text once and in order", async () => {
+      await fc.assert(
         fc.property(reply, ({ body, text }) => {
           const shown = deliver(provider, body).map((part) => part.text);
           expect(shown.join("").replace(/\s+/g, "")).toBe(text.replace(/\s+/g, ""));
@@ -408,8 +408,8 @@ describe.each<Provider>(["telegram", "whatsapp"])(
       );
     });
 
-    it("drops only white space where it cuts plain text", () => {
-      fc.assert(
+    it("drops only white space where it cuts plain text", async () => {
+      await fc.assert(
         fc.property(plainReply, ({ body }) => {
           const shown = deliver(provider, body).map((part) => part.text);
           expect(textLeftAfter(body, shown)).toBe("");
@@ -418,8 +418,8 @@ describe.each<Provider>(["telegram", "whatsapp"])(
       );
     });
 
-    it("delivers code exactly as written", () => {
-      fc.assert(
+    it("delivers code exactly as written", async () => {
+      await fc.assert(
         fc.property(formattedReply, ({ body, code }) => {
           const shown = deliver(provider, body).flatMap((part) => part.code);
           expect(shown.join("\n")).toBe(code.join("\n"));
@@ -428,8 +428,8 @@ describe.each<Provider>(["telegram", "whatsapp"])(
       );
     });
 
-    it("sends parts that each render on their own", () => {
-      fc.assert(
+    it("sends parts that each render on their own", async () => {
+      await fc.assert(
         fc.property(formattedReply, ({ body }) => {
           for (const { sent } of deliver(provider, body)) {
             // Every code block a part opens it also closes.
