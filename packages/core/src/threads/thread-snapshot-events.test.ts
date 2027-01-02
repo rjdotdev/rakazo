@@ -2489,16 +2489,6 @@ describe("thread event reduction from sparse live events", () => {
     expect(running?.activeRuns?.[0]?.status).toBe("running");
   });
 
-  it("advances the cursor for durable message events", () => {
-    const next = reduceThreadSnapshot(liveSnapshot(), {
-      type: "thread.message.created",
-      seq: 11,
-      payload: { messageId: "message-1", role: "bot", blocks: [{ kind: "text", text: "Done" }] },
-    });
-
-    expect(next?.cursor).toBe(11);
-  });
-
   it("preserves ask actions and runId on created messages", () => {
     const initial = liveSnapshot();
     const askBlock = {

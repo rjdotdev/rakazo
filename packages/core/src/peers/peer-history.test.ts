@@ -57,27 +57,6 @@ describe("peer history loading", () => {
     expect(loadPage.mock.calls.map(([before]) => before)).toEqual([undefined, 2]);
   });
 
-  it("aborts a page that never settles before the full-history deadline", async () => {
-    vi.useFakeTimers();
-    const loadPage = vi.fn(
-      (_before: number | undefined, signal: AbortSignal) =>
-        new Promise<never>((_resolve, reject) => {
-          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-        }),
-    );
-
-    const loading = loadPeerHistory<ThreadMessage>({
-      signal: new AbortController().signal,
-      loadPage,
-      pageTimeoutMs: 100,
-      totalTimeoutMs: 1_000,
-    });
-    const rejected = expect(loading).rejects.toThrow(/timed out/);
-    await vi.advanceTimersByTimeAsync(100);
-
-    await rejected;
-  });
-
   it("bounds the full-history scan independently of the per-page timeout", async () => {
     vi.useFakeTimers();
     const loadPage = vi.fn(

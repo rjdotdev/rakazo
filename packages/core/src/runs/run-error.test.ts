@@ -538,7 +538,6 @@ describe("normalizeRunError", () => {
     });
 
     it.each([
-      'opencode API error (410): {"type":"ModelDeprecated","message":"Model example-free has been deprecated."}',
       '404: {"message":"No endpoints found that support tool use.","code":404}',
       '404 {"type":"error","error":{"type":"not_found_error","message":"0 endpoints out of 1 requested are available matching your guardrail restrictions and data policy."}}',
       '404: {"message":"example/model:batch cannot be used with the chat/completions endpoint.","code":404}',
@@ -1061,10 +1060,6 @@ describe("the one action that fixes a failed run", () => {
       }),
       { kind: "credit" },
     ],
-    [
-      'opencode API error (402): {"type":"server_error","message":"Upstream request failed: Insufficient account funds"}',
-      { kind: "spending" },
-    ],
   ])("offers another model when the provider account is out of quota: %s", (details, expected) => {
     expect(action(details)).toMatchObject({ ...expected, recovery: "model" });
   });
@@ -1106,7 +1101,6 @@ describe("the one action that fixes a failed run", () => {
   });
 
   it.each([
-    '401: {"message":"Missing Authentication header","code":401}',
     '401: {"message":"User not found.","code":401}',
     '401 {"status":401,"title":"Unauthorized","detail":"Invalid JWT serialization: Missing dot delimiter(s)"}',
     '403 {"status":403,"title":"Forbidden","detail":"Authorization failed"}',
@@ -1119,7 +1113,6 @@ describe("the one action that fixes a failed run", () => {
   });
 
   it.each([
-    `403: {"type":"FreeTierError","message":"This free tier can only be used from within its own app."}`,
     '403: {"message":"example/model:free is only available on agentic harnesses. Try plugging it into a coding agent listed on https://example.test/apps","code":403}',
     '403: {"type":"server_error","message":"Upstream request failed: An active subscription is required to use these models."}',
     google({

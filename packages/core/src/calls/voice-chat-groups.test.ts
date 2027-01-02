@@ -345,12 +345,14 @@ describe("voiceChatSummary", () => {
 describe("voiceChatDuration", () => {
   it("counts whole seconds between the first and last turn", () => {
     const start = message({ role: "user", callId: "call-1", runId: "run-1" });
-    const end = message({ role: "bot", runId: "run-1" });
+    const end = message({
+      role: "bot",
+      runId: "run-1",
+      createdAt: new Date(Date.parse(start.createdAt) + 82_600).toISOString(),
+    });
     const [group] = groupVoiceChats([start, end]);
 
-    expect(group?.kind === "voiceChat" && voiceChatDuration(group)).toBe(
-      Math.round((Date.parse(end.createdAt) - Date.parse(start.createdAt)) / 1000),
-    );
+    expect(group?.kind === "voiceChat" && voiceChatDuration(group)).toBe(82);
   });
 
   it("prefers the connected time the caller recorded on the marker", () => {

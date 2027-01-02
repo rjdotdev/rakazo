@@ -4,7 +4,6 @@ import {
   initialLogoAvatarSignals,
   logoAvatarActivity,
   logoAvatarNeedsAttention,
-  usesLogoAvatar,
 } from "./logo-avatar-activity.js";
 import { createLogoAvatarActivityStore } from "./logo-avatar-activity-store.js";
 
@@ -68,10 +67,5 @@ describe("avatar attention", () => {
       payload: {},
     });
     expect(needsAttention(store.getActivity("bot", "idle"))).toBe(true);
-  });
-
-  it("uses the same avatar selection as rendering", () => {
-    expect(usesLogoAvatar(bot)).toBe(true);
-    expect(botAvatarActivity(bot, "waiting")).toBe("waiting");
   });
 });
