@@ -646,7 +646,7 @@ describe("setup", () => {
       language: "Polish",
       locale: { lang: "pl", dir: "ltr", messages: PL_MESSAGES } satisfies RakazoSetup["locale"],
       separator: ",",
-      template: PL_MESSAGES["{size} downloaded"],
+      template: PL_MESSAGES["{size} downloaded"]!,
     },
   ])("formats installer download sizes in $language", async ({ locale, separator, template }) => {
     const ui = await boot(null, locale);
@@ -734,7 +734,7 @@ describe("setup", () => {
     ui.resolveCheck({ ok: true, url: "https://one.example" });
     await flush();
     expect(element("status").textContent).toBe(
-      PL_MESSAGES["Rakazo answered at {url}."].replace("{url}", "https://one.example"),
+      PL_MESSAGES["Rakazo answered at {url}."]!.replace("{url}", "https://one.example"),
     );
 
     selectMode("new");
@@ -743,7 +743,7 @@ describe("setup", () => {
     await flush();
     expect(element("stack-phase").textContent).toBe(PL_MESSAGES["Downloading Rakazo…"]);
     expect(element("stack-detail").textContent).toBe(
-      PL_MESSAGES["{size} downloaded"].replace("{size}", "3 MB"),
+      PL_MESSAGES["{size} downloaded"]!.replace("{size}", "3 MB"),
     );
   });
 });
