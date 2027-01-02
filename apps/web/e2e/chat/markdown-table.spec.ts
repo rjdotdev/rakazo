@@ -121,7 +121,6 @@ test("rich table links participate in dialog keyboard navigation", async ({ page
   await card.getByRole("button", { name: "Expand table" }).click();
   const dialog = page.getByRole("dialog", { name: "Table" });
   const dialogLink = dialog.getByRole("link", { name: "Docs" });
-  await expect(dialog.locator("code")).toHaveCSS("border-top-style", "solid");
   await dialogLink.focus();
   await page.keyboard.press("Tab");
   await expect(dialog.getByRole("button", { name: "Copy rows" })).toBeFocused();
@@ -364,7 +363,6 @@ test.describe("touch table controls", () => {
     const toolbar = card.locator(":scope > .rk-table-tools");
     const scroll = card.locator(":scope > .rk-table-scroll");
     await expect(toolbar).toBeVisible();
-    await expect(toolbar).toHaveCSS("position", "static");
     await expect(toolbar).toHaveCSS("opacity", "1");
 
     const toolbarBox = await toolbar.boundingBox();

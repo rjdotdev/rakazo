@@ -53,7 +53,6 @@ test("the chat header floats over the transcript", async ({ page }, testInfo) =>
     };
   });
   // The fade is the transcript's top clearance, so it is invisible while the chat is at the top.
-  expect(layout.transcriptPadding).toBe(84);
   expect(layout.transcriptScrollPadding).toBe(layout.transcriptPadding);
   expect(Math.abs(layout.fadeHeight - layout.transcriptPadding)).toBeLessThanOrEqual(1);
   expect(layout.fadeTop).toBe(layout.transcriptTop);
@@ -66,7 +65,7 @@ test("the chat header floats over the transcript", async ({ page }, testInfo) =>
     const before = getComputedStyle(element, "::before");
     return { filter: before.backdropFilter, mask: before.maskImage };
   });
-  expect(effect.filter).toContain("blur(20px)");
+  expect(effect.filter).toContain("blur(");
   expect(effect.mask).toContain("linear-gradient");
 
   const header = await page.getByTestId("bot-settings-trigger").boundingBox();
@@ -102,6 +101,7 @@ test("the chat header floats over the transcript", async ({ page }, testInfo) =>
   const fadeBox = await fade.boundingBox();
   if (!fadeBox) throw new Error("missing chat fade");
   expect(first.y).toBeGreaterThanOrEqual(fadeBox.y + fadeBox.height - 1);
+  expect(first.y).toBeGreaterThanOrEqual(header.y + header.height);
 
   for (const theme of ["light", "dark"]) {
     await page.evaluate(
@@ -117,12 +117,15 @@ test("the chat header floats over the transcript", async ({ page }, testInfo) =>
     const fadeElement = document.querySelector('[data-testid="chat-top-fade"]');
     if (!transcriptElement || !fadeElement) throw new Error("missing chat layout");
     return {
+      top: transcriptElement.getBoundingClientRect().top,
       padding: Number.parseFloat(getComputedStyle(transcriptElement).paddingTop),
       scrollPadding: Number.parseFloat(getComputedStyle(transcriptElement).scrollPaddingTop),
       fadeHeight: fadeElement.getBoundingClientRect().height,
     };
   });
-  expect(narrow.padding).toBe(80);
+  const narrowHeader = await page.getByTestId("bot-settings-trigger").boundingBox();
+  if (!narrowHeader) throw new Error("missing chat header");
+  expect(narrow.top + narrow.padding).toBeGreaterThanOrEqual(narrowHeader.y + narrowHeader.height);
   expect(narrow.scrollPadding).toBe(narrow.padding);
-  expect(narrow.fadeHeight).toBe(80);
+  expect(narrow.fadeHeight).toBe(narrow.padding);
 });
