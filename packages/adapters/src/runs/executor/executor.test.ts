@@ -795,6 +795,7 @@ describe("run tool selection", () => {
     for (const trigger of ["user", "bot_message", "routine", "webhook", "follow_up"]) {
       expect(outside(trigger, true)).toContain("message_group");
       expect(outside(trigger)).not.toContain("message_group");
+      expect(outside(trigger, false)).not.toContain("message_group");
       expect(toolNames(trigger, "group-1")).toContain("message_group");
     }
     expect(toolNames("user", "group-1")).not.toContain("message_bot");

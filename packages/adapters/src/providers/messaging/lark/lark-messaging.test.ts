@@ -319,6 +319,14 @@ describe("Lark messaging conformance", () => {
     expect(sent.split("ผลลัพธ์")).toHaveLength(901);
   });
 
+  it("rejects an invalid encrypted signature", async () => {
+    const { surface, events } = createSurface(true);
+    expect((await surface.handleWebhook("lark", encryptedWebhook(message(), false)))?.status).toBe(
+      403,
+    );
+    expect(events).toEqual([]);
+  });
+
   it.each([
     ["group", "ou-test"],
     ["p2p", "ou-bot"],

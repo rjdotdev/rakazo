@@ -394,6 +394,9 @@ describe.each(kinds)("%s voice conformance", (kind) => {
     expect(described.capabilities.transcribe).toBe(definition.catalog.transcribe);
     expect(typeof provider.transcribe === "function").toBe(definition.catalog.transcribe);
     expect(Boolean(described.capabilities.languages)).toBe(Boolean(definition.catalog.languages));
+    expect(typeof provider.listModels === "function").toBe(
+      Boolean(definition.catalog.speechModels),
+    );
   });
 
   it("verifies a key, lists voices and speaks with one of them", async () => {

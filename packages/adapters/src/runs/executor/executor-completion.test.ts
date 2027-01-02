@@ -260,6 +260,16 @@ describe("completionMarksUnread", () => {
     ).toBe(true);
   });
 
+  it("still invents done. for a user-triggered empty run", () => {
+    expect(runAllowsSilentEmpty("user")).toBe(false);
+    const segments = completionMessageSegments([], {
+      allowSilentEmpty: runAllowsSilentEmpty("user"),
+    });
+    const text = completionNotificationBody("", segments);
+    expect(segments).toEqual([{ kind: "text", text: "done." }]);
+    expect(completionMarksUnread("user", text)).toBe(true);
+  });
+
   it.each(["routine", "reaction"])(
     "drops a tool-only %s final so silence leaves no chat bubble",
     (trigger) => {
