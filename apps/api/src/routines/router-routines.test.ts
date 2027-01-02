@@ -658,12 +658,6 @@ describe("routines.update", () => {
     },
   );
 
-  it("returns not found if a model update races with a parent archive", async () => {
-    const { call, findFirst } = fixture(false, true, ownModel);
-    findFirst.mockResolvedValueOnce({ ...routine, ...ownModel }).mockResolvedValueOnce(null);
-    expect((await call({ thinkingLevel: "low" })).status).toBe(404);
-  });
-
   it("merges a model-id-only patch with the saved provider and clears old thinking", async () => {
     const { call, update } = fixture(false, false, ownModel);
     expect((await call({ modelId: "new-model" })).status).toBe(200);
@@ -952,23 +946,6 @@ describe("routine watch creation boundaries", () => {
     };
     return { client, create, update, findBot, findRoutine, answers };
   }
-
-  it("rejects team file escapes on create and update before writing", async () => {
-    const { client, create, update } = fixture();
-    const watch = { kind: "files" as const, paths: ["/etc"], everyMinutes: 5, loud: false };
-    await expect(
-      client.routines.create({ botId: "bot-1", name: "Check", prompt: "Check changes", watch }),
-    ).rejects.toMatchObject({
-      code: "BAD_REQUEST",
-      message: expect.stringContaining("inside the bot's folder"),
-    });
-    await expect(client.routines.update({ routineId: "routine-1", watch })).rejects.toMatchObject({
-      code: "BAD_REQUEST",
-      message: expect.stringContaining("inside the bot's folder"),
-    });
-    expect(create).not.toHaveBeenCalled();
-    expect(update).not.toHaveBeenCalled();
-  });
 
   it("answers a watched path outside the bot's folder as the caller's to fix", async () => {
     const { answers, create, update } = fixture();

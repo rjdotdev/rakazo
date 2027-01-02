@@ -123,7 +123,7 @@ describe.skipIf(!databaseUrl)("credential providers on PostgreSQL", () => {
     expect(rows).toBe(1);
   });
 
-  it("disconnects a provider, clearing its logins from the person's vaults", async () => {
+  it("removes a disconnected provider from the person's connections", async () => {
     const cookie = await signedIn();
     const connected = (await (await connect(cookie, "Home")).json()) as { json: { id: string } };
     const response = await rpc(cookie, "credentialProviders/disconnect", {

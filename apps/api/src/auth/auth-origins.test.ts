@@ -74,73 +74,64 @@ describe("CORS origins", () => {
 });
 
 describe("request origin list", () => {
-  // The CORS list before the API and Better Auth shared one builder.
-  function previousRequestOrigins(env: { webOrigin: string; apiUrl: string; authUrl: string }) {
-    return new Set(
-      [env.webOrigin, env.apiUrl, env.authUrl, ...mobileAuthOrigins(undefined)].flatMap(
-        previousVariants,
-      ),
-    );
-  }
-
-  function previousVariants(origin: string): string[] {
-    if (!origin || origin === "rakazo://") return [];
-    const variants = [origin, ...previousLoopbackTwins(origin)];
-    try {
-      const url = new URL(origin);
-      if (url.protocol === "http:" || url.protocol === "https:") {
-        variants.push(url.origin);
-      }
-      if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
-        const v6 = new URL(origin);
-        v6.hostname = "[::1]";
-        variants.push(v6.origin);
-      }
-    } catch {
-      return variants;
-    }
-    return variants;
-  }
-
-  function previousLoopbackTwins(origin: string): string[] {
-    try {
-      const url = new URL(origin);
-      if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(url.hostname)) return [];
-      const twins: string[] = [];
-      for (const host of ["localhost", "127.0.0.1"]) {
-        if (host === url.hostname) continue;
-        const twin = new URL(origin);
-        twin.hostname = host;
-        twins.push(twin.origin);
-      }
-      return twins;
-    } catch {
-      return [];
-    }
-  }
+  const devServers = [8081, 19006].flatMap((port) => [
+    `http://localhost:${port}`,
+    `http://127.0.0.1:${port}`,
+    `http://[::1]:${port}`,
+  ]);
 
   it.each([
-    env,
     {
-      webOrigin: "http://127.0.0.1:5173/",
-      apiUrl: "http://127.0.0.1:3100/",
-      authUrl: "http://127.0.0.1:5173/",
+      name: "adds the other loopback names of a local site, without its trailing slash",
+      config: {
+        webOrigin: "http://127.0.0.1:5173/",
+        apiUrl: "http://127.0.0.1:3100/",
+        authUrl: "http://127.0.0.1:5173/",
+      },
+      expected: [
+        "http://127.0.0.1:5173/",
+        "http://127.0.0.1:5173",
+        "http://localhost:5173",
+        "http://[::1]:5173",
+        "http://127.0.0.1:3100/",
+        "http://127.0.0.1:3100",
+        "http://localhost:3100",
+        "http://[::1]:3100",
+      ],
     },
     {
-      webOrigin: "https://app.example.test",
-      apiUrl: "https://api.example.test",
-      authUrl: "https://app.example.test",
+      name: "adds the bare origin of a public URL with a slash or path, and skips an empty one",
+      config: {
+        webOrigin: "https://app.example.test/",
+        apiUrl: "",
+        authUrl: "https://auth.example.test/base",
+      },
+      expected: [
+        "https://app.example.test/",
+        "https://app.example.test",
+        "https://auth.example.test/base",
+        "https://auth.example.test",
+      ],
     },
     {
-      webOrigin: "https://app.example.test/",
-      apiUrl: "",
-      authUrl: "https://auth.example.test/base",
+      name: "keeps a value that is not a URL as it is",
+      config: {
+        webOrigin: "http://localhost:5173",
+        apiUrl: "http://[::1]:3100",
+        authUrl: "not a url",
+      },
+      expected: [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://[::1]:5173",
+        "http://[::1]:3100",
+        "http://localhost:3100",
+        "http://127.0.0.1:3100",
+        "not a url",
+      ],
     },
-    { webOrigin: "http://localhost:5173", apiUrl: "http://[::1]:3100", authUrl: "not a url" },
-  ])("matches the previous list for $webOrigin, $apiUrl, $authUrl", (config) => {
-    const current = trustedRequestOrigins(config);
-    expect(new Set(current)).toEqual(previousRequestOrigins(config));
-    expect(current).toHaveLength(new Set(current).size);
+  ])("$name", ({ config, expected }) => {
+    expect([...trustedRequestOrigins(config)].sort()).toEqual([...expected, ...devServers].sort());
   });
 });
 

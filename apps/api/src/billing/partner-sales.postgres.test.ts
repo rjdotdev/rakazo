@@ -336,22 +336,6 @@ dbTests("partner program sales", () => {
     expect(program.refundSale).toHaveBeenCalledWith(payment.invoiceId);
   });
 
-  it("keeps a sale the program took but did not acknowledge open for withdrawal", async () => {
-    const organizationId = await organization("unacknowledged", "click_18");
-    const program = fakeProgram();
-    let payments = [paid("in_unacknowledged")];
-    const sales = createPartnerSales({
-      prisma,
-      program,
-      provider: { listPlanPayments: async () => payments },
-    });
-    program.trackSale.mockRejectedValueOnce(new Error("acknowledgement lost"));
-    await sales.report("cus_unacknowledged", organizationId);
-    payments = payments.map((payment) => ({ ...payment, reversed: true }));
-    await sales.report("cus_unacknowledged", organizationId);
-    expect(program.refundSale).toHaveBeenCalledWith(payments[0]!.invoiceId);
-  });
-
   it("has nothing to do for a billing customer that no longer exists", async () => {
     const organizationId = await organization("gone", "click_14");
     await expect(

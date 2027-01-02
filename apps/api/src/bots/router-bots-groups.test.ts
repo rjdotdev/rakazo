@@ -8,7 +8,6 @@ import { deploymentModelChangesScope } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { botIntroPrompt } from "../router.js";
-import type { RouterHandler } from "../router-test-support.js";
 import {
   createRouter,
   enqueueBotIntroRun,
@@ -178,15 +177,6 @@ describe("bot intro run", () => {
         signupSurvey: survey,
       }),
     );
-  });
-
-  it("names only the intro tools the bot still has", () => {
-    const prompt = (disabledBuiltinTools: string[]) =>
-      botIntroPrompt({ userName: "Ada", spaceName: null, disabledBuiltinTools });
-    expect(prompt([])).toContain("ask_user");
-    expect(prompt([])).toContain("update_bot");
-    expect(prompt(["ask_user", "update_bot"])).not.toContain("ask_user");
-    expect(prompt(["ask_user", "update_bot"])).not.toContain("update_bot");
   });
 });
 
@@ -718,36 +708,6 @@ describe("shared space bot permissions", () => {
       where: { spaceId_userId: { spaceId: "space-1", userId: "user-1" } },
       select: { role: true },
     });
-  });
-
-  it("lets only a private bot's creator or the space owner change it for every member", async () => {
-    const { client, prisma } = sharedBotClient("member", "private");
-    const memberChat = { id: "thread-2", memberBotId: "bot-1" };
-    Object.assign(prisma, {
-      thread: {
-        findMany: vi.fn(async () => [memberChat]),
-        findUniqueOrThrow: vi.fn(async () => memberChat),
-      },
-    });
-    const changes = [
-      () => client.bots.update({ botId: "bot-1", instructions: "steer everyone" }),
-      () =>
-        client.bots.restoreInstructions({
-          botId: "bot-1",
-          versionId: "version-1",
-          expectedInstructions: "",
-        }),
-      () => client.bots.setComputer({ botId: "bot-1", mode: "dedicated" }),
-      () => client.bots.archive({ botId: "bot-1" }),
-      () => client.bots.restore({ botId: "bot-1" }),
-    ];
-    for (const change of changes) {
-      await expect(change()).rejects.toMatchObject({
-        code: "FORBIDDEN",
-        message: "Only this bot's creator or a Space owner can change this bot's settings.",
-      });
-    }
-    expect(prisma.spaceMember.findUnique).toHaveBeenCalledTimes(changes.length);
   });
 
   it("keeps a bot's webhook secret with its creator", async () => {

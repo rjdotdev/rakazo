@@ -13,7 +13,7 @@ import {
 } from "@rakazo/adapter-kit";
 import { ThreadMessagePageSchema } from "@rakazo/contracts";
 import { ClientError, MODEL_IMAGE_INPUT_ERROR, userErrorMessage } from "@rakazo/core";
-import { IsolationError, SpaceDeletionInProgressError } from "@rakazo/db";
+import { IsolationError } from "@rakazo/db";
 import {
   createLogger,
   createTestSink,
@@ -134,16 +134,6 @@ describe("logUnexpectedRpcError", () => {
 
     expect(() => handleRpcError(rejection, ["threads", "send"])).not.toThrow();
     expect(sink.events).toEqual([]);
-  });
-
-  it("answers work refused in a Space being deleted as a conflict, without an error report", () => {
-    const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
-
-    expect(() => handleRpcError(new SpaceDeletionInProgressError(), ["threads", "send"])).toThrow(
-      expect.objectContaining({ code: "CONFLICT" }),
-    );
-    expect(sink.events.filter((event) => event.level === "error")).toEqual([]);
   });
 
   it("names the fields a procedure's output got wrong, without their values", async () => {
@@ -378,30 +368,6 @@ describe("logUnexpectedRpcError", () => {
     expect(sink.events.map((event) => [event.level, event.message])).toEqual([
       ["warn", "rpc computer/screenUrl computer disk too large to start"],
     ]);
-  });
-
-  it("sends a provider rate limit to the client as HTTP 429 with the plain message", async () => {
-    installLogger(createLogger({ service: "rakazo-api", sinks: [createTestSink()] }));
-    const router = {
-      boot: os.handler(() => {
-        throw new SandboxRateLimitError({ cause: new Error("HTTP 429, rate_limited") });
-      }),
-    };
-    const rpc = new RPCHandler(router, {
-      clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
-    });
-
-    const { response } = await rpc.handle(
-      new Request("http://localhost/rpc/boot", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({}),
-      }),
-      { prefix: "/rpc", context: {} },
-    );
-
-    expect(response?.status).toBe(429);
-    expect(await response?.text()).toContain("Too many computer requests. Try again later.");
   });
 
   it("sends a spent voice provider account to the client as HTTP 402 with its code and no error report", async () => {

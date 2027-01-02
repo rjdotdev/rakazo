@@ -479,7 +479,7 @@ describe("OpenAI-compatible model probes", () => {
     },
   );
 
-  it("refuses a private endpoint probe from a user who is not the deployment owner", async () => {
+  it("refuses a private endpoint probe when the instance flag is off, even with the legacy owner flag", async () => {
     const { client, fetch } = fixture({
       actor: { ...actor, isDeploymentOwner: true },
       mcpAllowPrivateEndpoint: false,

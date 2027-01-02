@@ -946,8 +946,8 @@ describe("updateMemoryProviderConfig", () => {
     const { deps } = updateDeps({ existing: connected, spaceOwner: false });
     await expect(
       updateMemoryProviderConfig(deps, actor, { settings, credentials: {} }),
-    ).rejects.toThrow();
-    // The stored key is only compared, never sent to the moved target.
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(deps.secrets.load).not.toHaveBeenCalled();
   });
 
   it("surfaces a failed probe exactly as connect does, without saving", async () => {

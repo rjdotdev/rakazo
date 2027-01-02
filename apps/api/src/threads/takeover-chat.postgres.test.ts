@@ -1446,6 +1446,8 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
         route,
       );
 
+      // The run tried to take the computer while the save was under way.
+      expect(executorAcquire).toBeDefined();
       // Either the save kept the run off the computer, or it tore that computer down.
       const tornDown = releaseScreen.mock.calls.some(([, context]) => context.runId === run.id);
       expect(executorAcquire instanceof ComputerBusyError || tornDown).toBe(true);

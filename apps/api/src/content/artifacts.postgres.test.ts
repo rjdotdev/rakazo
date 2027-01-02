@@ -138,6 +138,53 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
     expect(sameName.version).toBe(1);
   });
 
+  it("pages each file once by its newest version, keeping one that gains a version meanwhile", async () => {
+    const lister = (
+      await system.bot.create({ data: { spaceId, userId, name: "Lister", color: "ink" } })
+    ).id;
+    const addVersion = async (
+      name: string,
+      createdAt: Date,
+      family?: { id: string; version: number },
+    ) =>
+      (
+        await system.artifact.create({
+          data: {
+            spaceId,
+            userId,
+            botId: lister,
+            name,
+            mimeType: "text/plain",
+            size: 5,
+            hash: "fake-hash",
+            storageKey: `${suffix}/${name}/${family?.version ?? 1}`,
+            createdAt,
+            ...(family && { rootArtifactId: family.id, version: family.version }),
+          },
+        })
+      ).id;
+    const day = (date: number) => new Date(Date.UTC(2026, 0, date));
+    const list = (cursor?: string) =>
+      runAsTenant(actor, () =>
+        listSpaceArtifacts({ prisma }, actor, { botId: lister, limit: 2, cursor }),
+      );
+    const newest = await addVersion("newest.txt", day(1));
+    await addVersion("newest.txt", day(5), { id: newest, version: 2 });
+    const middle = await addVersion("middle.txt", day(4));
+    const oldest = await addVersion("oldest.txt", day(3));
+
+    const first = await list();
+    await addVersion("oldest.txt", new Date(Date.now() + 3_600_000), { id: oldest, version: 2 });
+    const second = await list(first.nextCursor ?? undefined);
+
+    expect(first.items).toMatchObject([
+      { id: newest, version: 2, versionCount: 2 },
+      { id: middle, version: 1, versionCount: 1 },
+    ]);
+    expect(second.items).toMatchObject([{ id: oldest, version: 1, versionCount: 1 }]);
+    expect(second.nextCursor).toBeNull();
+  });
+
   it("refuses a nonce reused for another chat", async () => {
     await upload("send-3:0", { botId });
     await expect(upload("send-3:0", { botId: otherBotId })).rejects.toBeInstanceOf(IsolationError);

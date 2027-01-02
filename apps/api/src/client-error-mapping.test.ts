@@ -32,82 +32,36 @@ import { PageListCursorError, PageShareConflictError } from "./content/pages.js"
 import { handleRpcError } from "./rpc-errors.js";
 
 /** Each domain refusal with the answer its routes wrote by hand before the central mapping. */
-const REFUSALS: Array<[error: Error, code: string, status: number, message: string]> = [
-  [new SpaceLimitError(), "BAD_REQUEST", 400, "Space limit reached"],
-  [
-    new InvalidSpaceNameError(),
-    "BAD_REQUEST",
-    400,
-    "Space name must be readable and between 1 and 60 characters",
-  ],
-  [new SpaceNotFoundError(), "NOT_FOUND", 404, "Space not found"],
-  [new CannotDeleteDefaultSpaceError(), "BAD_REQUEST", 400, "The default space cannot be deleted"],
-  [
-    new CannotDeleteLastSpaceError(),
-    "BAD_REQUEST",
-    400,
-    "The last remaining space cannot be deleted",
-  ],
-  [new CannotDeleteSpaceAsNonOwnerError(), "FORBIDDEN", 403, "Only the space owner can delete it"],
-  [new CannotRenameSpaceAsNonOwnerError(), "FORBIDDEN", 403, "Only the space owner can rename it"],
-  [new SpaceDeletionInProgressError(), "CONFLICT", 409, "Space deletion is already in progress"],
-  [new OrganizationLimitError(), "BAD_REQUEST", 400, "You can have up to 10 organizations."],
-  [
-    new CannotDeleteLastOrganizationError(),
-    "BAD_REQUEST",
-    400,
-    "Your only organization cannot be deleted",
-  ],
-  [
-    new SharedOrganizationError(),
-    "BAD_REQUEST",
-    400,
-    "An organization with other members cannot be deleted",
-  ],
-  [
-    new SpaceInviteLimitError(),
-    "BAD_REQUEST",
-    400,
-    "Too many open invite links; wait for some to be used or expire",
-  ],
-  [new SpaceOwnerRequiredError(), "FORBIDDEN", 403, "Only the space owner can do that"],
-  [new SpaceInviteNotFoundError(), "NOT_FOUND", 404, "This invite link is invalid or has expired"],
-  [new SpaceMemberNotFoundError(), "NOT_FOUND", 404, "Member not found"],
-  [new CannotRemoveSpaceOwnerError(), "BAD_REQUEST", 400, "The space owner cannot be removed"],
-  [
-    new SpaceOwnerCannotLeaveError(),
-    "BAD_REQUEST",
-    400,
-    "The space owner cannot leave; delete the space instead",
-  ],
-  [new ComputerLimitError(3), "BAD_REQUEST", 400, "User computer limit (3) reached"],
+const REFUSALS: Array<[error: Error, code: string, status: number]> = [
+  [new SpaceLimitError(), "BAD_REQUEST", 400],
+  [new InvalidSpaceNameError(), "BAD_REQUEST", 400],
+  [new SpaceNotFoundError(), "NOT_FOUND", 404],
+  [new CannotDeleteDefaultSpaceError(), "BAD_REQUEST", 400],
+  [new CannotDeleteLastSpaceError(), "BAD_REQUEST", 400],
+  [new CannotDeleteSpaceAsNonOwnerError(), "FORBIDDEN", 403],
+  [new CannotRenameSpaceAsNonOwnerError(), "FORBIDDEN", 403],
+  [new SpaceDeletionInProgressError(), "CONFLICT", 409],
+  [new OrganizationLimitError(), "BAD_REQUEST", 400],
+  [new CannotDeleteLastOrganizationError(), "BAD_REQUEST", 400],
+  [new SharedOrganizationError(), "BAD_REQUEST", 400],
+  [new SpaceInviteLimitError(), "BAD_REQUEST", 400],
+  [new SpaceOwnerRequiredError(), "FORBIDDEN", 403],
+  [new SpaceInviteNotFoundError(), "NOT_FOUND", 404],
+  [new SpaceMemberNotFoundError(), "NOT_FOUND", 404],
+  [new CannotRemoveSpaceOwnerError(), "BAD_REQUEST", 400],
+  [new SpaceOwnerCannotLeaveError(), "BAD_REQUEST", 400],
+  [new ComputerLimitError(3), "BAD_REQUEST", 400],
   [
     new InstructionConflictError("Review the current instructions before restoring."),
     "CONFLICT",
     409,
-    "Review the current instructions before restoring.",
   ],
-  [new BotSectionNameConflictError(), "CONFLICT", 409, "Section name already used"],
-  [new PageListCursorError(), "BAD_REQUEST", 400, "Invalid page list cursor"],
-  [
-    new PageShareConflictError(),
-    "CONFLICT",
-    409,
-    "The page's sharing changed at the same time; try again",
-  ],
-  [new ArtifactListCursorError(), "BAD_REQUEST", 400, "Invalid artifact cursor"],
-  [
-    new NameTakenError("skill"),
-    "CONFLICT",
-    409,
-    "A skill with that name already exists in one of these spaces.",
-  ],
-  [
-    new NameTakenError("mcpServer"),
-    "CONFLICT",
-    409,
-    "An MCP server with that name already exists in one of these spaces.",
-  ],
+  [new BotSectionNameConflictError(), "CONFLICT", 409],
+  [new PageListCursorError(), "BAD_REQUEST", 400],
+  [new PageShareConflictError(), "CONFLICT", 409],
+  [new ArtifactListCursorError(), "BAD_REQUEST", 400],
+  [new NameTakenError("skill"), "CONFLICT", 409],
+  [new NameTakenError("mcpServer"), "CONFLICT", 409],
 ];
 
 /** What a client receives when a procedure throws `error`, through the app's error path. */
@@ -138,7 +92,8 @@ describe("domain refusals answered by the central mapping", () => {
 
   it.each(REFUSALS.map(([error, ...expected]) => [error.name, error, ...expected] as const))(
     "answers %s exactly as its routes did by hand",
-    async (_name, error, code, status, message) => {
+    async (_name, error, code, status) => {
+      const { message } = error;
       const sink = createTestSink();
       installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
 

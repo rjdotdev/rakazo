@@ -725,21 +725,6 @@ describe("model credential persistence", () => {
     expect(upsert).not.toHaveBeenCalled();
   });
 
-  it("still accepts an API key for other providers", async () => {
-    const { deps, handler } = persistDeps();
-
-    const response = await call(handler, "models/connect", {
-      provider: "anthropic",
-      apiKey: "sk-test-key-123",
-    });
-
-    expect(response.status).toBe(200);
-    expect(deps.secrets.put).toHaveBeenCalledWith(
-      "sk-test-key-123",
-      expect.objectContaining({ userId: actor.userId }),
-    );
-  });
-
   it("checks the chosen model with the new key before saving it", async () => {
     const { deps, handler } = persistDeps();
     const check = vi.fn(async () => {

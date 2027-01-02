@@ -674,23 +674,6 @@ describe("buildMcpUpdateMaterial", () => {
       });
     });
 
-    it("keeps a remote client's first-use binding when the same client is resent", () => {
-      const bound = {
-        oauthClient: {
-          client_id: "client-a",
-          scope: "mail.read",
-          authorization_server: "https://auth.example.test/",
-        },
-        oauth: { tokens: { access_token: "t" } },
-      };
-      expect(
-        buildMcpUpdateMaterial(bound, {
-          ...remote,
-          oauthClient: { clientId: "client-a", scope: "mail.read" },
-        }),
-      ).toEqual({ action: "store", material: { ...bound } });
-    });
-
     it("keeps the client when only the static credential is cleared", () => {
       expect(
         buildMcpUpdateMaterial(

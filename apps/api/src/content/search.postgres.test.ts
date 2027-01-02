@@ -221,6 +221,51 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
       expect(await messageIds(on.prisma, "入JSON")).toEqual([]);
     }));
 
+  it("finds only groups of this Space that are open and still have enough members", () =>
+    system(async () => {
+      const prisma = on.prisma;
+      const peer = await prisma.bot.create({
+        data: { spaceId, userId, name: "Quill", color: "ink" },
+      });
+      const otherSpaceId = `search-other-space-${suffix}`;
+      await prisma.space.create({ data: { id: otherSpaceId, organizationId, name: "Other" } });
+      const addGroup = async (
+        name: string,
+        members: string[],
+        place: { spaceId?: string; archivedAt?: Date } = {},
+      ) => {
+        const group = await prisma.chatGroup.create({
+          data: {
+            spaceId,
+            userId,
+            name,
+            ...place,
+            members: { create: members.map((id) => ({ botId: id })) },
+          },
+        });
+        const thread = await prisma.thread.create({
+          data: { spaceId: group.spaceId, userId, groupId: group.id },
+        });
+        await createThreadMessage(prisma, {
+          threadId: thread.id,
+          role: "bot",
+          botId,
+          blocks: [{ kind: "text", text: "zanzibar plan" }],
+        });
+        return group.id;
+      };
+      const open = await addGroup("Zanzibar open", [botId, peer.id]);
+      await addGroup("Zanzibar archived", [botId, peer.id], { archivedAt: new Date() });
+      await addGroup("Zanzibar small", [botId]);
+      await addGroup("Zanzibar elsewhere", [botId, peer.id], { spaceId: otherSpaceId });
+
+      const hits = await runAsTenant(actor, () => querySpaceSearch(prisma, actor, "zanzibar"));
+      expect(hits.map(({ kind, groupId }) => ({ kind, groupId }))).toEqual([
+        { kind: "conversation", groupId: open },
+        { kind: "message", groupId: open },
+      ]);
+    }));
+
   it("finds an original prefix hit outside the newest 500 pair candidates", () =>
     system(async () => {
       const target = await sayWithOriginalIndex("归档期限已经确认");
