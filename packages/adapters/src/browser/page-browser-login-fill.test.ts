@@ -368,12 +368,6 @@ describe("live page helper one-time code fill", () => {
       fill("ab12cd");
       expect(set).toHaveBeenCalledWith("-webkit-text-security", "disc", "important");
     });
-
-    it("keeps the code out of the snapshot's listing of the box", () => {
-      const { domWindow, fill } = widget();
-      fill("123456");
-      expect(filled(domWindow, "Code")).toBe(true);
-    });
   });
 
   it("clears a box that only partly accepts the code, saying code", () => {

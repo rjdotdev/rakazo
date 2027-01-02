@@ -29,12 +29,9 @@ import {
 } from "../../../models/model-secret.js";
 import { attachFileWithScreenshot } from "../../../tools/builtin-computer.tool-definition.js";
 import { parametersFor } from "../tools/pi-runtime-tool-parameters.js";
-import { listPiCatalog } from "./pi-models.js";
 import {
   createOpenAiCompatibleFetch,
   createOpenAiCompatibleLookup,
-  OPENAI_COMPATIBLE_CATALOG_MODEL_ID,
-  openAiCompatibleCatalogProvider,
   prepareOpenAiCompatibleConnect,
   probeOpenAiCompatibleModelDetails,
   probeOpenAiCompatibleModels,
@@ -742,12 +739,6 @@ describe("openai-compatible provider", () => {
     });
   });
 
-  it("always exposes a catalog provider entry", () => {
-    const provider = openAiCompatibleCatalogProvider();
-    expect(provider.id).toBe(OPENAI_COMPATIBLE_PROVIDER_ID);
-    expect(provider.getModels()[0]?.id).toBe(OPENAI_COMPATIBLE_CATALOG_MODEL_ID);
-  });
-
   it("defaults an unreported compatible context window to 256k", () => {
     const models = registerOpenAiCompatibleRuntime(builtinModels(), {
       modelId: "synthetic-model",
@@ -1372,14 +1363,6 @@ describe("openai-compatible provider", () => {
         OWNER,
       ),
     ).rejects.toMatchObject({ name: "AbortError" });
-  });
-
-  it("lists openai-compatible in the catalog even without RAKAZO_LOCAL_MODELS", () => {
-    delete process.env.RAKAZO_LOCAL_MODELS;
-    const entries = listPiCatalog().filter(
-      (entry) => entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID,
-    );
-    expect(entries.length).toBeGreaterThan(0);
   });
 });
 

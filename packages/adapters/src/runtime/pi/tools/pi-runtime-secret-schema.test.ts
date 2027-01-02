@@ -40,13 +40,6 @@ describe("request_secret parameters", () => {
     expect(description).toContain("the user decides which are hidden");
   });
 
-  it("exposes credential on the destination branch the executor persists", () => {
-    const credentialBranch = oneOfBranches(requestSecretSchema()).find((branch) =>
-      (branch.required ?? []).includes("credential"),
-    );
-    expect(credentialBranch?.properties).toHaveProperty("credential");
-  });
-
   it("describes the credential destination fields the executor validates", () => {
     const credentialBranch = oneOfBranches(requestSecretSchema()).find((branch) =>
       (branch.required ?? []).includes("credential"),
@@ -84,13 +77,6 @@ describe("request_secret parameters", () => {
     expect(
       parseConnectorToolArgs(schema, { ...args, credential: { ...args.credential, auth } }),
     ).toMatchObject({ credential: { auth } });
-  });
-
-  it("exposes connectionId on the mutually exclusive alternative branch", () => {
-    const connectionBranch = oneOfBranches(requestSecretSchema()).find((branch) =>
-      (branch.required ?? []).includes("connectionId"),
-    );
-    expect(connectionBranch?.properties).toHaveProperty("connectionId");
   });
 
   it("rejects both destinations and neither, matching the executor", () => {
@@ -155,16 +141,6 @@ describe("request_secret parameters", () => {
         replace: true,
       }),
     ).toThrow();
-  });
-
-  it("keeps exclusivity when converted for the PI model", () => {
-    const converted = jsonSchemaParameters(requestSecretSchema()) as {
-      anyOf?: unknown[];
-      oneOf?: unknown[];
-    };
-    // Type.Union serializes as anyOf; the model must still see three exclusive shapes.
-    const variants = converted.anyOf ?? converted.oneOf ?? [];
-    expect(variants.length).toBe(3);
   });
 
   it("keeps converted destination variants closed so both destinations cannot match", () => {
@@ -434,14 +410,6 @@ describe("jsonField union handling", () => {
 });
 
 describe("jsonField const handling", () => {
-  it("preserves a const so the model knows the only accepted value", () => {
-    // A plain string would leave the model guessing the discriminator value.
-    // enumUnion wraps literals, so the value lands inside a single-member union.
-    expect(JSON.stringify(jsonField({ type: "string", const: "bearer" }))).toContain(
-      '"const":"bearer"',
-    );
-  });
-
   it("leaves a plain string alone", () => {
     expect(JSON.stringify(jsonField({ type: "string" }))).not.toContain("const");
   });

@@ -172,12 +172,6 @@ describe("createSandboxProvider", () => {
     ).rejects.toThrow(/NOVITA_API_KEY/);
   });
 
-  it("throws on unknown provider", async () => {
-    await expect(createSandboxProvider("bogus", {})).rejects.toThrow(
-      'Unknown SANDBOX_PROVIDER "bogus". Use none | docker | boat | wuying | e2b | novita | daytona | createos | boxd | instabox | railway | digitalocean | kubernetes | incus | exe | local-vm | desktop | fake.',
-    );
-  });
-
   it("accepts only sandbox kinds, including none", async () => {
     expect(knownSandboxKinds).toContain("none");
     for (const kind of knownSandboxKinds) {

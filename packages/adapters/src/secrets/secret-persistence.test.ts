@@ -626,12 +626,16 @@ describe("secret persistence cleanup with a queue", () => {
         tokenCiphertext: null,
       });
     }
-    const locks = vi.spyOn(db.prisma, "$queryRaw");
+    const queries = vi.spyOn(prisma, "$queryRaw");
     const remove = vi.spyOn(store, "delete");
     try {
       await prisma.space.deleteMany({ where: { id: "space" } });
-      for (const [query] of locks.mock.calls)
-        expect((query as unknown as { values: unknown[] }).values.length).toBeLessThanOrEqual(1);
+      const locks = queries.mock.calls
+        .map(([query]) => query as unknown as { sql?: string; values: unknown[] })
+        .filter(({ sql }) => sql?.includes('FROM "purchases"'));
+      const ids = Array.from({ length: purchases }, (_, i) => `p${i}`);
+      expect(locks.length).toBeGreaterThan(0);
+      for (const { values } of locks) expect(values).toEqual([ids]);
       // Recorded as backups in the transaction, then brought forward in one call once it commits.
       const [recorded, brought] = queue.jobs.enqueueManyIn.mock.calls;
       expect(queue.jobs.enqueueManyIn).toHaveBeenCalledTimes(2);

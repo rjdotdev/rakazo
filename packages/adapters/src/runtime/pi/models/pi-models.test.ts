@@ -8,6 +8,7 @@ import { modelSettingsRequest } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { COMPATIBLE_ENDPOINT_PRESETS } from "../../../models/endpoints/openai-compatible-url.js";
+import { modelProviderDefinition } from "../../../models/model-provider-registry.js";
 import type { SpaceCatalogAuth } from "../../../models/model-selection.js";
 import { defaultCatalogModelId, spaceCanRunCatalogModel } from "../../../models/model-selection.js";
 import { modelAcceptsImageInput } from "../../../models/model-vision.js";
@@ -261,26 +262,26 @@ describe("catalog provider authentication", () => {
   });
 });
 
-describe("Pi model catalog", () => {
-  it("recommends one model per supported provider", () => {
-    expect(
-      listPiCatalog()
-        .filter((entry) => entry.recommended)
-        .map(({ provider, id }) => ({ provider, id })),
-    ).toEqual(
-      expect.arrayContaining([
-        { provider: "openai-codex", id: "gpt-6.2-sol" },
-        { provider: "openai", id: "gpt-6-luna" },
-        { provider: "openrouter", id: "anthropic/claude-haiku-5.5" },
-        { provider: "anthropic", id: "claude-haiku-5-5" },
-      ]),
-    );
-    for (const provider of ["openai-codex", "openai", "openrouter", "anthropic"]) {
-      expect(
-        listPiCatalog().filter((entry) => entry.provider === provider && entry.recommended),
-      ).toHaveLength(1);
-    }
+const recommendedModels = listPiCatalog()
+  .map((entry) => entry.provider)
+  .filter((provider, index, all) => all.indexOf(provider) === index)
+  .flatMap((provider) => {
+    const model = modelProviderDefinition(provider)?.recommendedModel;
+    return model ? [[provider, model] as const] : [];
   });
+
+describe("Pi model catalog", () => {
+  it.each(recommendedModels)(
+    "recommends only %s's registry model and connects to it when no model is chosen",
+    (provider, model) => {
+      expect(
+        listPiCatalog()
+          .filter((entry) => entry.provider === provider && entry.recommended)
+          .map((entry) => entry.id),
+      ).toEqual([model]);
+      expect(defaultCatalogModelId(provider)).toBe(model);
+    },
+  );
 
   it("preserves provider names and sign-in options from before pi 1.3", () => {
     const catalog = listPiCatalog();
@@ -379,33 +380,8 @@ describe("Pi model catalog", () => {
     expect(scriptedCatalogEntry.provider).toBe("scripted");
   });
 
-  it("lists DeepSeek API model ids instead of display labels", () => {
-    const deepseek = listPiCatalog().filter((entry) => entry.provider === "deepseek");
-    const ids = deepseek.map((entry) => entry.id);
-    expect(ids).toContain("deepseek-flash");
-    expect(ids).toContain("deepseek-v4-pro");
-    expect(ids).not.toContain("DeepSeek-V4.1-Flash");
-    expect(ids).not.toContain("DeepSeek V4.1 Flash");
-    for (const entry of deepseek) {
-      expect(entry.id).not.toBe(entry.label);
-      expect(entry.label.length).toBeGreaterThan(0);
-    }
-    expect(deepseek.find((entry) => entry.id === "deepseek-flash")?.label).toBe(
-      "DeepSeek V4.1 Flash",
-    );
-  });
-
-  it("lists current xAI and OpenCode Go models from the Pi catalog", () => {
+  it("offers the custom server with every endpoint preset and no fixed address to probe", () => {
     const catalog = listPiCatalog();
-    const ids = (provider: string) =>
-      catalog.filter((entry) => entry.provider === provider).map((entry) => entry.id);
-    expect(ids("xai")).toContain("grok-4.6");
-    expect(ids("opencode-go")).toContain("glm-5.3");
-    const grok46 = catalog.find((entry) => entry.provider === "xai" && entry.id === "grok-4.6");
-    expect(grok46).toMatchObject({
-      reasoning: true,
-      thinkingLevels: ["low", "medium", "high", "xhigh"],
-    });
     const openAiCompatible = catalog.find((entry) => entry.provider === "openai-compatible");
     expect(openAiCompatible).toMatchObject({
       id: "custom",
@@ -784,18 +760,5 @@ describe("models agents can run", () => {
   it("judges live ids the catalog does not bundle by their id", () => {
     expect(hiddenCatalogModel({ provider: "openrouter", id: "fixture/live:batch" })).toBe(true);
     expect(hiddenCatalogModel({ provider: "openrouter", id: "fixture/live" })).toBe(false);
-  });
-
-  it.each([
-    ["google", "gemini-4-hydrogen"],
-    ["google-vertex", "gemini-4-hydrogen"],
-    ["groq", "openai/gpt-oss-120b"],
-    ["minimax", "MiniMax-M3"],
-  ])("connects %s to %s when no model is chosen", (provider, model) => {
-    expect(defaultCatalogModelId(provider, "fixture-api-key")).toBe(model);
-    expect(
-      listPiCatalog().find((entry) => entry.provider === provider && entry.id === model)
-        ?.recommended,
-    ).toBe(true);
   });
 });

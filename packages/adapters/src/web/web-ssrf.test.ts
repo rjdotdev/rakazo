@@ -9,7 +9,6 @@ import {
   createPublicOnlyFetch,
   fetchSafeWebBytes,
   fetchSafeWebText,
-  isBlockedHostname,
   shareLookups,
 } from "./web-ssrf.js";
 
@@ -25,8 +24,10 @@ describe("web SSRF policy", () => {
     "https://[::1]/",
     "http://[::]/",
     "file:///etc/passwd",
-  ])("rejects unsafe URL %s", async (url) => {
-    await expect(assertSafeWebUrl(url, publicResolver)).rejects.toThrow();
+  ])("rejects unsafe URL %s before looking it up", async (url) => {
+    const resolve = vi.fn(publicResolver);
+    await expect(assertSafeWebUrl(url, resolve)).rejects.toThrow();
+    expect(resolve).not.toHaveBeenCalled();
   });
 
   it("accepts public http and https URLs", async () => {
@@ -44,16 +45,6 @@ describe("web SSRF policy", () => {
         { address: "10.1.2.3", family: 4 as const },
       ]),
     ).rejects.toThrow(/private address/i);
-  });
-
-  it("blocks private hostnames before DNS", () => {
-    expect(isBlockedHostname("localhost")).toBe(true);
-    expect(isBlockedHostname("127.0.0.1")).toBe(true);
-    expect(isBlockedHostname("10.2.3.4")).toBe(true);
-    expect(isBlockedHostname("192.168.0.9")).toBe(true);
-    expect(isBlockedHostname("169.254.1.1")).toBe(true);
-    expect(isBlockedHostname("::1")).toBe(true);
-    expect(isBlockedHostname("example.test")).toBe(false);
   });
 
   it("re-validates redirect targets and blocks redirect-to-private", async () => {

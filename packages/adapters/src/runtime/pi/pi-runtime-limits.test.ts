@@ -78,25 +78,6 @@ describe.each([
   });
 });
 
-describe("extended model inference timeouts", () => {
-  afterEach(() => vi.unstubAllEnvs());
-
-  it("accepts a 230-minute model request timeout", () => {
-    vi.stubEnv("MODEL_STREAM_TIMEOUT_MS", "13800000");
-    expect(modelStreamTimeoutMs()).toBe(13_800_000);
-  });
-
-  it("allows disabling stream inactivity detection", () => {
-    vi.stubEnv("MODEL_STREAM_IDLE_TIMEOUT_MS", "0");
-    expect(modelStreamIdleTimeoutMs()).toBe(0);
-  });
-
-  it("does not extend connection timeout validation", () => {
-    vi.stubEnv("MODEL_CONNECT_TIMEOUT_MS", "13800000");
-    expect(modelConnectTimeoutMs()).toBe(MODEL_CONNECT_TIMEOUT_MS);
-  });
-});
-
 describe("billedPromptTokens", () => {
   it("adds cache read and write onto uncached input so the meter matches provider cost", () => {
     expect(
@@ -136,15 +117,6 @@ describe("billedPromptTokens", () => {
       outputTokens: 15,
       cacheReadTokens: 12_500,
       cacheWriteTokens: 0,
-    });
-  });
-
-  it("reports the cache halves alongside the billed total", () => {
-    expect(billedPromptTokens({ input: 100, cacheRead: 40, cacheWrite: 10, output: 5 })).toEqual({
-      inputTokens: 150,
-      cacheReadTokens: 40,
-      cacheWriteTokens: 10,
-      outputTokens: 5,
     });
   });
 

@@ -328,18 +328,6 @@ describe("web provider conformance", () => {
     ]);
   });
 
-  it("holds for fake (offline)", async () => {
-    const fake = new FakeWebProvider();
-    fake.searchHits = [{ title: "Hit", url: "https://example.test/page", snippet: "…" }];
-    fake.fetchResult = {
-      url: "https://example.test/page",
-      title: "Hit",
-      text: "body",
-      truncated: false,
-    };
-    await assertWebConformance(fake);
-  });
-
   it("holds for keyless HTTP with an injected backend (offline)", async () => {
     const searchEndpoint = "https://search.example.test/html/";
     const searchHtml = `

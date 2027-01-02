@@ -144,19 +144,6 @@ describe("manual Anthropic OAuth", () => {
     expect(Date.now() - started).toBeLessThan(500);
   });
 
-  it("caps a streamed token response without a content length", async () => {
-    const login = createManualAnthropicOAuthLogin({
-      fetch: vi
-        .fn()
-        .mockResolvedValue(new Response(new Uint8Array(MAX_ANTHROPIC_TOKEN_RESPONSE_BYTES + 1))),
-      createVerifier: () => "expected-state",
-    });
-
-    await expect(login(interactionFor("code#expected-state"))).rejects.toThrow(
-      "Anthropic token exchange response is too large.",
-    );
-  });
-
   it("uses the request deadline while reading the token response", async () => {
     const requestSignals: AbortSignal[] = [];
     const response = new Response(

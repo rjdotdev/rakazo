@@ -1,4 +1,5 @@
 import { lookup } from "node:dns/promises";
+import type { SemanticMemoryProvider } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { revalidateLocalServiceSettings } from "../network/local-service-endpoint.js";
 import { createMemoryProvider, SpaceMemoryProviderResolver } from "./memory-provider-factory.js";
@@ -47,6 +48,23 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.resetAllMocks();
 });
+
+/** The Authorization header a recall through this provider sends. */
+async function keySentBy(provider: SemanticMemoryProvider) {
+  const fetchMock = vi.fn<typeof fetch>(async () => Response.json({ results: [] }));
+  vi.stubGlobal("fetch", fetchMock);
+  await provider.recall(
+    { query: "project", scope: "isolated", botId: "bot-1", limit: 1 },
+    {
+      operationId: "op-1",
+      traceId: "trace-1",
+      spaceId: "workspace-1",
+      userId: "user-1",
+      signal: new AbortController().signal,
+    },
+  );
+  return new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("authorization");
+}
 
 describe("SpaceMemoryProviderResolver", () => {
   it("uses the Space owner's account connection when the Space has none of its own", async () => {
@@ -237,7 +255,7 @@ describe("SpaceMemoryProviderResolver", () => {
 
     const configured = await resolver.resolve("workspace-1");
 
-    expect(configured?.provider.describe().id).toBe("supermemory");
+    expect(await keySentBy(configured!.provider)).toBe("Bearer sm_json_key");
     expect(configured?.defaultScope).toBe("shared");
   });
 
@@ -246,7 +264,7 @@ describe("SpaceMemoryProviderResolver", () => {
 
     const configured = await resolver.resolve("workspace-1");
 
-    expect(configured?.provider.describe().id).toBe("supermemory");
+    expect(await keySentBy(configured!.provider)).toBe("Bearer sm_legacy_key");
   });
 
   it("revalidates persisted provider endpoints before using decrypted credentials", async () => {

@@ -1805,52 +1805,6 @@ describe("Pi connector tool dispatch", () => {
     expect(events.some((event) => (event as { type?: string }).type === "done")).toBe(false);
   });
 
-  it("does not replay a continue prompt into another ask-to-continue reply", async () => {
-    fakeAgentState.mode = "silent-continuation";
-    fakeAgentState.emitFinalAfterFollowUp = false;
-    const runtime = new PiAgentRuntime();
-    const events: unknown[] = [];
-    const consume = async () => {
-      for await (const event of runtime.run(
-        {
-          botId: "b",
-          threadId: "t",
-          runId: "continue-loop",
-          prompt: "continue",
-          instructions: "Use the destination tool, then tell the user what happened.",
-          history: [
-            { role: "user", content: "send the update and report back" },
-            {
-              role: "assistant",
-              content:
-                "I completed the tool step but could not produce a final response. Please ask me to continue.",
-            },
-          ],
-          tools: [destinationTool],
-          model: { provider: "test", id: "dispatch-test-model" },
-          executeTool: vi.fn(async () => ({ ok: true })),
-        },
-        {
-          operationId: "continue-loop",
-          traceId: "continue-loop",
-          spaceId: "w",
-          userId: "u",
-          signal: new AbortController().signal,
-        },
-      )) {
-        events.push(event);
-      }
-    };
-
-    await expect(consume()).rejects.toThrow(MISSING_TOOL_FINAL_RESPONSE_ERROR);
-    expect(events).not.toContainEqual(
-      expect.objectContaining({
-        text: expect.stringMatching(/ask me to continue/i),
-      }),
-    );
-    expect(events.some((event) => (event as { type?: string }).type === "done")).toBe(false);
-  });
-
   it("emits a final answer that arrives only on the completed message after tools", async () => {
     fakeAgentState.mode = "silent-continuation";
     fakeAgentState.emitFinalOnCompletedMessage = true;

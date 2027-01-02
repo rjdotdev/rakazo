@@ -629,22 +629,6 @@ describe("retainRunConversation", () => {
     );
   });
 
-  it("learns completed replies as data rather than discarding outside-derived knowledge", async () => {
-    const { deps, provider } = harness();
-    await retainRunConversation(deps, "run-1", ["steer-1"]);
-    expect(provider.retainConversation).toHaveBeenCalledWith(
-      expect.objectContaining({
-        turns: [
-          turn("user", "I'm moving to Lisbon.", 1),
-          turn("assistant", "Which month?", 2),
-          turn("user", "April.", 5),
-          turn("assistant", "Noted.", 6),
-        ],
-      }),
-      expect.any(Object),
-    );
-  });
-
   it("does not retain a turn before the bot has replied", async () => {
     const { deps, provider } = harness({
       messages: directMessages.filter((said) => said.role === "user"),

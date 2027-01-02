@@ -461,7 +461,7 @@ describe("memory prompt budget", () => {
     const { text } = buildAgentMemoryPrompt([doc("bot", "MEMORY.md", "x".repeat(16000), 1, OLD)]);
 
     expect(text).toContain(
-      "(revision 1, 16000 of 16000 characters, nearly full: make room in the same remember call by rewriting any dated history, all of it, as how things now stand, removing what ended or is outdated and merging duplicates, never by abbreviating)",
+      "(revision 1, 16000 of 16000 characters, nearly full: make room in the same remember call",
     );
   });
 

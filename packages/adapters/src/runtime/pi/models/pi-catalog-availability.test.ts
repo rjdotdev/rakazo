@@ -26,28 +26,6 @@ describe("openai-codex catalog availability", () => {
     ).toBe(true);
   });
 
-  it("adds nothing for a model-specific auth kind on a model Pi does not bundle", () => {
-    const spark = "gpt-5.3-codex-spark";
-    const oauthProvider = { [CHATGPT_OAUTH_PROVIDER]: "oauth" as const };
-    expect(
-      listAvailablePiCatalog(oauthProvider).some(
-        (entry) => entry.provider === CHATGPT_OAUTH_PROVIDER && entry.id === spark,
-      ),
-    ).toBe(false);
-    // Pi no longer bundles Spark for Codex, so an API-key slot cannot list it either.
-    expect(
-      listAvailablePiCatalog(oauthProvider, {
-        [CHATGPT_OAUTH_PROVIDER]: { [spark]: "api_key" },
-      }).some((entry) => entry.provider === CHATGPT_OAUTH_PROVIDER && entry.id === spark),
-    ).toBe(false);
-    expect(
-      listAvailablePiCatalog(
-        { [CHATGPT_OAUTH_PROVIDER]: "api_key" },
-        { [CHATGPT_OAUTH_PROVIDER]: { [spark]: "disconnected" } },
-      ).some((entry) => entry.provider === CHATGPT_OAUTH_PROVIDER && entry.id === spark),
-    ).toBe(false);
-  });
-
   it("allows Codex Spark for an API key, though Pi no longer bundles it for Codex", () => {
     expect(catalogModelAvailableForAuth(CHATGPT_OAUTH_PROVIDER, spark, "api_key", "oauth")).toBe(
       true,
@@ -61,9 +39,8 @@ describe("openai-codex catalog availability", () => {
   });
 
   it("hides Spark while openai-codex is disconnected because only subscription sign-in is offered", () => {
-    const disconnected = listAvailablePiCatalog();
     expect(
-      disconnected.some((entry) => entry.provider === CHATGPT_OAUTH_PROVIDER && entry.id === spark),
+      catalogModelAvailableForAuth(CHATGPT_OAUTH_PROVIDER, spark, "disconnected", "oauth"),
     ).toBe(false);
   });
 

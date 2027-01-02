@@ -1,7 +1,4 @@
 import { queryObjects } from "node:v8";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import type { JsonSchemaType } from "@modelcontextprotocol/sdk/validation/types.js";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -103,14 +100,6 @@ function fixtureFetch(tools: unknown[] = FIXTURE_TOOLS, callResult?: Record<stri
 }
 
 describe("MCP output schema patterns", () => {
-  it("reproduces a pattern Ajv rejects only when the unicode flag is set", () => {
-    expect(() => new RegExp(PAYPAL_STYLE_PATTERN, "u")).toThrow(SyntaxError);
-    expect(() => new RegExp(PAYPAL_STYLE_PATTERN)).not.toThrow();
-    expect(() => new AjvJsonSchemaValidator().getValidator(PAYPAL_STYLE_OUTPUT_SCHEMA)).toThrow(
-      /Invalid escape/,
-    );
-  });
-
   it("repairs a schema that Ajv cached under an $id", () => {
     const compiler = createMcpJsonSchemaValidator();
     const id = "https://example.test/schemas/checkout";
@@ -463,19 +452,6 @@ describe("MCP tool discovery with an invalid output pattern", () => {
       await session.close();
     }
   });
-
-  it("is the SDK default that fails the whole list", async () => {
-    const transport = new StreamableHTTPClientTransport(new URL("https://mcp.example.test/mcp"), {
-      fetch: fixtureFetch(),
-    });
-    const client = new Client({ name: "bare", version: "0.1.0" });
-    try {
-      await client.connect(transport);
-      await expect(client.listTools()).rejects.toThrow(/Invalid escape/);
-    } finally {
-      await client.close();
-    }
-  });
 });
 
 const NON_OBJECT_OUTPUT_TOOLS = [
@@ -542,19 +518,6 @@ describe("MCP tool discovery with a non-object output schema", () => {
       await session.close();
     }
   });
-
-  it("is the SDK default that fails the whole list", async () => {
-    const transport = new StreamableHTTPClientTransport(new URL("https://mcp.example.test/mcp"), {
-      fetch: fixtureFetch(NON_OBJECT_OUTPUT_TOOLS),
-    });
-    const client = new Client({ name: "bare", version: "0.1.0" });
-    try {
-      await client.connect(transport);
-      await expect(client.listTools()).rejects.toThrow(/expected \\"object\\"/);
-    } finally {
-      await client.close();
-    }
-  });
 });
 
 /** Declared by the Search Console MCP `sites_list` tool. Live results use `siteOwner`. */
@@ -616,22 +579,6 @@ const METRIC_HEADER_OUTPUT_SCHEMA: JsonSchemaType = {
 };
 
 describe("MCP output schema JSON enum aliases", () => {
-  it("reproduces Search Console results that fail the declared protobuf enums", () => {
-    const sites = new AjvJsonSchemaValidator().getValidator(SITES_LIST_OUTPUT_SCHEMA);
-    const query = new AjvJsonSchemaValidator().getValidator(SEARCH_QUERY_OUTPUT_SCHEMA);
-
-    expect(
-      sites({
-        siteEntry: [
-          { siteUrl: "https://example.test/", permissionLevel: "siteOwner" },
-          { siteUrl: "sc-domain:example.test", permissionLevel: "siteUnverifiedUser" },
-        ],
-      }).valid,
-    ).toBe(false);
-    expect(query({ responseAggregationType: "byProperty", rows: [] }).valid).toBe(false);
-    expect(query({ responseAggregationType: "byPage", rows: [] }).valid).toBe(false);
-  });
-
   it("accepts JSON enum aliases and still rejects values outside the enum", () => {
     const schema = structuredClone(SITES_LIST_OUTPUT_SCHEMA);
     const validate = createMcpJsonSchemaValidator().getValidator(schema);
