@@ -106,6 +106,18 @@ describe("computer recovery transitions", () => {
     },
   );
 
+  it.each([
+    { previous: "stopped", machine: "kept", retained: true, next: "stopped" },
+    { previous: "suspended", machine: "kept", retained: true, next: "suspended" },
+    { previous: "stopped", machine: "lost", retained: false, next: "error" },
+    { previous: "suspended", machine: "lost", retained: false, next: "error" },
+  ])(
+    "leaves a $previous computer $next when its replacement fails with the machine $machine",
+    ({ previous, retained, next }) => {
+      expect(failedReplacementState(previous, "recreating", retained)).toBe(next);
+    },
+  );
+
   it("preserves isolation across replacement failures only until the stop commits", () => {
     expect(failedReplacementState("quarantined", "recreating", false)).toBe("quarantined");
     expect(failedReplacementState("quarantined", "stopped", false)).toBeUndefined();

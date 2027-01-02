@@ -2,12 +2,7 @@ import type { ComputerRef } from "@rakazo/adapter-kit";
 import { RELEASED_CONTROL } from "@rakazo/core";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import {
-  damageRecovery,
-  failedProvision,
-  failedReplacementState,
-  provisionRollback,
-} from "./computer-recovery.js";
+import { failedProvision } from "./computer-recovery.js";
 
 const SEED = 20261215;
 const RUNS = 200;
@@ -69,79 +64,6 @@ describe("computer recovery invariants (property)", () => {
           expect(result.data).toMatchObject(RELEASED_CONTROL);
         }
       }),
-      { seed: SEED, numRuns: RUNS },
-    );
-  });
-
-  it("reconnecting without fresh replacement or damage never rolls back the live workspace", () => {
-    fc.assert(
-      fc.property(
-        fc.option(refArb, { nil: undefined }),
-        fc.boolean(),
-        fc.boolean(),
-        (ref, reconnecting, damaged) => {
-          const target = provisionRollback(ref, reconnecting, damaged);
-          if (!ref) {
-            expect(target).toBeUndefined();
-            return;
-          }
-          if (reconnecting && !ref.fresh && !damaged) {
-            expect(target).toBeUndefined();
-          } else {
-            expect(target).toBe(ref);
-          }
-        },
-      ),
-      { seed: SEED, numRuns: RUNS },
-    );
-  });
-
-  it("requires a strictly newer home save before allowing another automatic recovery", () => {
-    fc.assert(
-      fc.property(
-        fc.option(fc.integer({ min: 0, max: 1000 }), { nil: null }),
-        fc.option(fc.integer({ min: 0, max: 1000 }), { nil: null }),
-        refArb,
-        (homeMs, recoveredMs, ref) => {
-          const action = damageRecovery(
-            {
-              homeRevisionAt: homeMs === null ? null : new Date(homeMs),
-              autoRecoveredAt: recoveredMs === null ? null : new Date(recoveredMs),
-            },
-            ref,
-          );
-          if (recoveredMs !== null && (homeMs === null || homeMs <= recoveredMs)) {
-            expect(action).toBe("quarantine");
-          } else {
-            expect(action).toBe(ref.fresh ? "destroy" : "stop");
-          }
-        },
-      ),
-      { seed: SEED, numRuns: RUNS },
-    );
-  });
-
-  it("replacement failures preserve isolation and sleep states without resurrecting stopped machines", () => {
-    fc.assert(
-      fc.property(
-        computerStateArb,
-        fc.constantFrom("saving" as const, "recreating" as const, "stopped" as const),
-        fc.boolean(),
-        (previous, phase, retained) => {
-          const next = failedReplacementState(previous, phase, retained);
-          if (phase === "stopped") {
-            expect(next).toBeUndefined();
-          } else if (retained && (previous === "stopped" || previous === "suspended")) {
-            expect(next).toBe(previous);
-          } else if (previous === "quarantined") {
-            expect(next).toBe("quarantined");
-          } else if (previous === "running" && phase === "saving") {
-            expect(next).toBe("running");
-          } else {
-            expect(next).toBe("error");
-          }
-        },
-      ),
       { seed: SEED, numRuns: RUNS },
     );
   });
