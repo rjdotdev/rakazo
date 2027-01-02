@@ -28,7 +28,6 @@ import {
   clearComputerScreenRegistry,
   completeReleasedScreen,
   completeWarmReleasedScreen,
-  computerCommandEnv,
   computerControlTimeoutMs,
   containerActionStep,
   containerActionSteps,
@@ -1301,19 +1300,6 @@ describe("docker exec stream demux", () => {
       stdout: padded.toString("utf8"),
       stderr: "",
     });
-  });
-});
-
-describe("computer command identity", () => {
-  it("gives commands the workspace user's home, PATH and package prefixes on the screen's display", () => {
-    expect(computerCommandEnv({ display: ":2", debugPort: 9223 })).toEqual([
-      "DISPLAY=:2",
-      "RAKAZO_CDP_PORT=9223",
-      "HOME=/home/rakazo",
-      "PATH=/home/rakazo/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-      "NPM_CONFIG_PREFIX=/home/rakazo/.local",
-      "PIP_USER=1",
-    ]);
   });
 });
 

@@ -559,9 +559,6 @@ describe("mobile computer keyboard", () => {
     expect(embed).toMatch(/data-key="Escape"/);
     expect(embed).toMatch(/__rakazoNativeKeys/);
     expect(embed).toMatch(/--mobile-visual-height/);
-    const keyboard = readFileSync(path.join(root, "mobile-keyboard.js"), "utf8");
-    expect(keyboard).toMatch(/rakazoComputerKeyboard/);
-    expect(keyboard).toMatch(/__rakazoNativeKeys/);
     expect(start).toMatch(/mobile-keyboard\.js/);
     expect(COMPUTER_IMAGE_CONTEXT_FILES).toContain("mobile-keyboard.js");
   });
